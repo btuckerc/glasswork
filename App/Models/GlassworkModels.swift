@@ -376,7 +376,10 @@ struct SmokeHookConfig: Sendable, Equatable {
     let runColorSelfTest: Bool
     /// -GWDraftSelfTest 1: create, list, reload, verify, and delete a draft from `-GWFixture`, then exit.
     let runDraftSelfTest: Bool
+    /// -GWExport 1: run full-res export via the Export path in smoke runs.
     let runExport: Bool
+    /// -GWDone 1: save draft via the Done path in smoke runs and print `GW done draft=<uuid>`.
+    let runDone: Bool
     /// -GWSaveToPhotos 1: also save the export to Photos in the simulator (evidence runs).
     let saveToPhotos: Bool
 
@@ -427,6 +430,7 @@ struct SmokeHookConfig: Sendable, Equatable {
 
         let colorProfileID = value(after: "-GWColor").flatMap { $0.isEmpty ? nil : $0 }
         let runExport = value(after: "-GWExport") == "1"
+        let runDone = value(after: "-GWDone") == "1"
         let saveToPhotos = value(after: "-GWSaveToPhotos") == "1"
         let focusMeters = value(after: "-GWFocusMeters").flatMap(Float.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
 
@@ -441,6 +445,7 @@ struct SmokeHookConfig: Sendable, Equatable {
             runColorSelfTest: runColorSelfTest,
             runDraftSelfTest: runDraftSelfTest,
             runExport: runExport,
+            runDone: runDone,
             saveToPhotos: saveToPhotos
         )
     }

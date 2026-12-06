@@ -38,33 +38,36 @@ final class EditorViewModel {
     private var activeSourceFileURL: URL?
     private var activeSourceFileIsTemporary: Bool = false
     private var activeSourceUTTypeIdentifier: String?
-    private var protectedExportSourceURLs: Set<URL> = []
+    private var protectedDraftSourceURLs: Set<URL> = []
 
     // Session state
     private(set) var editorSessionID = UUID()
-    private(set) var hasSavedCurrentSessionToPhotos = false
     var isEditorPresented: Bool = false
     var isLoadingPhoto: Bool = false
     var isRenderingPreview: Bool = false
     var isExporting: Bool = false
+    var isSavingDraft: Bool = false
     var exportProgress: Double = 0.0
     var errorMessage: String?
-    /// Set when the preview can't be displayed; Done stays disabled so nothing unseen gets saved.
+    /// Set when the preview can't be displayed; Export and Done stay disabled so nothing unseen gets saved.
     var displayFailed = false
-    /// Set when the latest preview render failed; Done stays disabled until a render succeeds.
+    /// Set when the latest preview render failed; Export and Done stay disabled until a render succeeds.
     var previewRenderFailed = false
     /// Every settings change requests a new preview generation (strictly monotonic for the app's
-    /// lifetime, never reset across cancel/reopen); Done needs the newest one completed.
+    /// lifetime, never reset across cancel/reopen); Export and Done need the newest one completed.
     private(set) var requestedPreviewGeneration = 0
     private(set) var completedPreviewGeneration = 0
-    /// Settings of the preview on screen; Done compares them with the current settings, so any
-    /// change (lens, stop, mapping, Reset, a focus sample still in flight) disables Done until its
+    /// Settings of the preview on screen; Export and Done compare them with the current settings, so any
+    /// change (lens, stop, mapping, Reset, a focus sample still in flight) disables both until its
     /// preview has rendered.
     private(set) var previewedSettings: RenderSettings?
-    /// Done is available only when the preview of exactly the current settings rendered and displayed
-    /// without error, nothing is loading or exporting, and this session has not already saved to Photos.
+    var isSavingOrExporting: Bool {
+        isExporting || isSavingDraft
+    }
+    /// Export and Done are available only when the preview of exactly the current settings rendered
+    /// and displayed without error, and nothing is loading, exporting, or saving a draft.
     var canSave: Bool {
-        !isLoadingPhoto && !isExporting && !hasSavedCurrentSessionToPhotos
+        !isLoadingPhoto && !isExporting && !isSavingDraft
             && originalTexture != nil && !displayFailed
             && isPreviewCurrent && !previewRenderFailed
     }
@@ -100,7 +103,8 @@ final class EditorViewModel {
     private var activeRenderTask: Task<Void, Never>?
     private(set) var hasPendingRender: Bool = false
     private var focusSampleTask: Task<Void, Never>?
-    private var exportTask: Task<Void, Never>?
+    private var exportTask: Task<ExportRenderOutput?, any Error>?
+    private var saveDraftTask: Task<Draft?, any Error>?
     private var toastDismissTask: Task<Void, Never>?
     private var clearSessionTask: Task<Void, Never>?
     private var refreshDraftsTask: Task<Void, Never>?
@@ -278,7 +282,7 @@ final class EditorViewModel {
     }
 
     func openDraft(id: UUID) async {
-        guard !isLoadingPhoto && !isExporting else { return }
+        guard !isLoadingPhoto && !isSavingOrExporting else { return }
         let sessionID = beginNewEditorSession()
         isLoadingPhoto = true
         errorMessage = nil
@@ -462,7 +466,7 @@ final class EditorViewModel {
     private func removeActiveTemporarySourceFile() {
         if activeSourceFileIsTemporary,
            let url = activeSourceFileURL,
-           !protectedExportSourceURLs.contains(url)
+           !protectedDraftSourceURLs.contains(url)
         {
             try? FileManager.default.removeItem(at: url)
         }
@@ -479,15 +483,19 @@ final class EditorViewModel {
         focusSampleTask = nil
         exportTask?.cancel()
         exportTask = nil
+        saveDraftTask?.cancel()
+        saveDraftTask = nil
         removeActiveTemporarySourceFile()
 
         let newID = UUID()
         editorSessionID = newID
         requestedPreviewGeneration += 1
-        hasSavedCurrentSessionToPhotos = false
         isExporting = false
+        isSavingDraft = false
         exportProgress = 0.0
         isRenderingPreview = false
+        displayFailed = false
+        previewRenderFailed = false
         metadata = nil
         originalTexture = nil
         renderedTexture = nil
@@ -498,7 +506,7 @@ final class EditorViewModel {
     }
 
     func cancelEditor() {
-        guard !isExporting else { return }
+        guard !isSavingOrExporting else { return }
         closeEditor(clearToast: true)
     }
 
@@ -510,19 +518,19 @@ final class EditorViewModel {
         focusSampleTask = nil
         exportTask?.cancel()
         exportTask = nil
+        saveDraftTask?.cancel()
+        saveDraftTask = nil
         editorSessionID = UUID()
         if clearToast {
-            toastDismissTask?.cancel()
-            toastDismissTask = nil
-            toastMessage = nil
+            self.clearToast()
         }
 
         isEditorPresented = false
         isLoadingPhoto = false
         isRenderingPreview = false
         isExporting = false
+        isSavingDraft = false
         exportProgress = 0.0
-        hasSavedCurrentSessionToPhotos = false
         isComparingOriginal = false
         showDepthView = false
         metadata = nil
@@ -622,7 +630,7 @@ final class EditorViewModel {
     // MARK: - Interactive Controls
 
     func selectLens(_ lens: LensOption) {
-        guard selectedLensID != lens.id else { return }
+        guard !isSavingOrExporting, selectedLensID != lens.id else { return }
         selectedLensID = lens.id
         if !lens.isBypass && !lens.stops.isEmpty {
             // Keep closest valid stop when changing lenses
@@ -632,25 +640,25 @@ final class EditorViewModel {
     }
 
     func selectStop(_ stop: Float) {
-        guard abs(selectedStop - stop) > 1e-4 else { return }
+        guard !isSavingOrExporting, abs(selectedStop - stop) > 1e-4 else { return }
         selectedStop = stop
         schedulePreviewRender()
     }
 
     func selectMapping(_ mapping: DistanceMapping) {
-        guard selectedMapping != mapping else { return }
+        guard !isSavingOrExporting, selectedMapping != mapping else { return }
         selectedMapping = mapping
         schedulePreviewRender()
     }
 
     func selectColorProfile(_ profile: ColorProfileOption) {
-        guard selectedColorProfileID != profile.id else { return }
+        guard !isSavingOrExporting, selectedColorProfileID != profile.id else { return }
         selectedColorProfileID = profile.id
         schedulePreviewRender()
     }
 
     func updateFocus(normalizedPoint: CGPoint) {
-        guard !isExporting else { return }
+        guard !isSavingOrExporting else { return }
         let clamped = CGPoint(
             x: min(max(normalizedPoint.x, 0.0), 1.0),
             y: min(max(normalizedPoint.y, 0.0), 1.0)
@@ -671,13 +679,14 @@ final class EditorViewModel {
             }
             self.focusDistanceMeters = sampledM
             self.focusSampleTask = nil
-            if !self.isExporting {
+            if !self.isSavingOrExporting {
                 self.schedulePreviewRender()
             }
         }
     }
 
     func resetControls() {
+        guard !isSavingOrExporting else { return }
         applyDefaultControls()
         updateFocus(normalizedPoint: CGPoint(x: 0.5, y: 0.5))
     }
@@ -726,7 +735,7 @@ final class EditorViewModel {
     // MARK: - Coalesced Preview Rendering
 
     func schedulePreviewRender() {
-        guard originalTexture != nil, !isExporting else { return }
+        guard originalTexture != nil, !isSavingOrExporting else { return }
         let sessionID = editorSessionID
         requestedPreviewGeneration += 1
         if activeRenderTask != nil {
@@ -774,14 +783,14 @@ final class EditorViewModel {
             self.previewRenderFailed = false
         } catch {
             guard sessionID == self.editorSessionID else { return }
-            // Always report the error; only the newest generation's failure blocks Done (a newer
-            // render in flight already keeps Done disabled until it succeeds).
+            // Always report the error; only the newest generation's failure blocks Export/Done
+            // (a newer render in flight already keeps them disabled until it succeeds).
             self.errorMessage = error.localizedDescription
             if generation >= requestedPreviewGeneration { self.previewRenderFailed = true }
         }
     }
 
-    // MARK: - Full-Res Export
+    // MARK: - Export to Photos & Done (Save Draft)
 
     private struct DraftPersistenceSnapshot: Sendable {
         let existingDraftID: UUID?
@@ -799,8 +808,92 @@ final class EditorViewModel {
         )
     }
 
-    func exportAndSaveToPhotos() {
-        guard canSave, let settings = previewedSettings, let engine else { return }
+    /// Renders full-resolution output and saves it to Photos without touching drafts; stays in the editor.
+    func exportToPhotos() {
+        _ = startExportTask(skipPhotosSave: false)
+    }
+
+    private func startExportTask(skipPhotosSave: Bool) -> Task<ExportRenderOutput?, any Error>? {
+        guard canSave, let settings = previewedSettings, let engine else { return nil }
+        let sessionID = editorSessionID
+
+        isExporting = true
+        exportProgress = 0.0
+        errorMessage = nil
+        hasPendingRender = false
+        clearToast()
+
+        let task = Task<ExportRenderOutput?, any Error> { [weak self] in
+            guard let self else { return nil }
+            return try await self.runExportFlow(
+                engine: engine,
+                settings: settings,
+                sessionID: sessionID,
+                skipPhotosSave: skipPhotosSave
+            )
+        }
+        exportTask = task
+        return task
+    }
+
+    private func runExportFlow(
+        engine: GlassworkEngine,
+        settings: RenderSettings,
+        sessionID: UUID,
+        skipPhotosSave: Bool
+    ) async throws -> ExportRenderOutput? {
+        defer {
+            if self.editorSessionID == sessionID {
+                self.isExporting = false
+                self.exportTask = nil
+            }
+        }
+
+        guard self.editorSessionID == sessionID, !Task.isCancelled else {
+            return nil
+        }
+
+        do {
+            let result = try await engine.exportFullResolution(
+                settings: settings,
+                skipPhotosSave: skipPhotosSave,
+                progress: { [weak self] p in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.editorSessionID == sessionID, self.isExporting else { return }
+                        self.exportProgress = p
+                    }
+                }
+            )
+
+            guard self.editorSessionID == sessionID else {
+                if let tempURL = result.exportedFileURL {
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
+                return nil
+            }
+
+            self.exportProgress = 1.0
+            if result.savedToPhotos {
+                self.showToast("Saved to Photos")
+            }
+            return result
+        } catch is CancellationError {
+            return nil
+        } catch {
+            guard self.editorSessionID == sessionID else { return nil }
+            self.errorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
+    /// Creates (or updates, for a reopened draft) the draft with the current previewed settings and
+    /// preview thumbnail, then returns to the start screen. Does not save to Photos.
+    func saveDraftAndClose() {
+        _ = startSaveDraftTask()
+    }
+
+    private func startSaveDraftTask() -> Task<Draft?, any Error>? {
+        guard canSave, let settings = previewedSettings, let engine else { return nil }
         let sessionID = editorSessionID
         let targetFocusPoint = focusPoint
         let persistenceSnapshot = currentDraftPersistenceSnapshot()
@@ -814,126 +907,83 @@ final class EditorViewModel {
             colorProfileID: settings.colorProfileID
         )
 
-        isExporting = true
-        exportProgress = 0.0
+        isSavingDraft = true
         errorMessage = nil
         hasPendingRender = false
+        clearToast()
         if persistenceSnapshot.isTemporarySource, let tempURL = persistenceSnapshot.sourceFileURL {
-            protectedExportSourceURLs.insert(tempURL)
+            protectedDraftSourceURLs.insert(tempURL)
         }
 
-        exportTask = Task { [weak self] in
-            guard let self else { return }
-            var didConsumeTemporarySource = false
-            defer {
-                if persistenceSnapshot.isTemporarySource, let tempURL = persistenceSnapshot.sourceFileURL {
-                    self.protectedExportSourceURLs.remove(tempURL)
-                    if !didConsumeTemporarySource && self.activeSourceFileURL != tempURL {
-                        try? FileManager.default.removeItem(at: tempURL)
-                    }
-                }
-                if self.editorSessionID == sessionID {
-                    self.exportTask = nil
-                }
-            }
-
-            guard self.editorSessionID == sessionID, !Task.isCancelled else {
-                if self.editorSessionID == sessionID {
-                    self.isExporting = false
-                }
-                return
-            }
-
-            // Capture thumbnail + depth cache before export so post-Photos completion still succeeds
-            // even if the editor view is dismissed while PHPhotoLibrary.performChanges is in flight.
-            let draftArtifactsResult: Result<DraftArtifacts, any Error>
-            do {
-                draftArtifactsResult = .success(try await engine.makeDraftArtifacts(thumbnailMaxLongEdge: 512.0))
-            } catch {
-                draftArtifactsResult = .failure(error)
-            }
-
-            guard self.editorSessionID == sessionID, !Task.isCancelled else {
-                if self.editorSessionID == sessionID {
-                    self.isExporting = false
-                }
-                return
-            }
-
-            do {
-                let result = try await engine.exportFullResolution(
-                    settings: settings,
-                    skipPhotosSave: false,
-                    progress: { [weak self] p in
-                        Task { @MainActor [weak self] in
-                            guard let self, self.editorSessionID == sessionID else { return }
-                            self.exportProgress = p
-                        }
-                    }
-                )
-
-                if result.savedToPhotos {
-                    if self.editorSessionID == sessionID {
-                        self.hasSavedCurrentSessionToPhotos = true
-                    }
-                    do {
-                        let artifacts = try draftArtifactsResult.get()
-                        _ = try await self.persistDraft(
-                            settings: draftSettings,
-                            artifacts: artifacts,
-                            snapshot: persistenceSnapshot,
-                            sessionID: sessionID
-                        )
-                        if persistenceSnapshot.existingDraftID == nil && persistenceSnapshot.isTemporarySource {
-                            didConsumeTemporarySource = true
-                        }
-                        await self.reloadDrafts()
-                        if self.editorSessionID == sessionID {
-                            self.isExporting = false
-                            self.exportProgress = 1.0
-                            self.closeEditor(clearToast: false)
-                        }
-                        self.showToast("Saved to Photos · Draft kept")
-                    } catch {
-                        await self.reloadDrafts()
-                        if self.editorSessionID == sessionID {
-                            self.isExporting = false
-                            self.exportProgress = 1.0
-                            self.closeEditor(clearToast: false)
-                        }
-                        self.showToast(
-                            "Saved to Photos · draft not kept: \(error.localizedDescription)",
-                            duration: .seconds(4.0)
-                        )
-                    }
-                } else if self.editorSessionID == sessionID {
-                    self.isExporting = false
-                    self.exportProgress = 1.0
-                }
-            } catch is CancellationError {
-                if self.editorSessionID == sessionID {
-                    self.isExporting = false
-                }
-            } catch {
-                guard self.editorSessionID == sessionID else { return }
-                self.isExporting = false
-                self.errorMessage = error.localizedDescription
-            }
+        let task = Task<Draft?, any Error> { [weak self] in
+            guard let self else { return nil }
+            return try await self.runSaveDraftFlow(
+                engine: engine,
+                draftSettings: draftSettings,
+                persistenceSnapshot: persistenceSnapshot,
+                sessionID: sessionID
+            )
         }
+        saveDraftTask = task
+        return task
     }
 
-    @discardableResult
-    private func persistCurrentDraft(
-        settings: DraftSettings,
-        artifacts: DraftArtifacts,
+    private func runSaveDraftFlow(
+        engine: GlassworkEngine,
+        draftSettings: DraftSettings,
+        persistenceSnapshot: DraftPersistenceSnapshot,
         sessionID: UUID
-    ) async throws -> Draft {
-        try await persistDraft(
-            settings: settings,
-            artifacts: artifacts,
-            snapshot: currentDraftPersistenceSnapshot(),
-            sessionID: sessionID
-        )
+    ) async throws -> Draft? {
+        var didConsumeTemporarySource = false
+        defer {
+            if persistenceSnapshot.isTemporarySource, let tempURL = persistenceSnapshot.sourceFileURL {
+                self.protectedDraftSourceURLs.remove(tempURL)
+                if !didConsumeTemporarySource && self.activeSourceFileURL != tempURL {
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
+            }
+            if self.editorSessionID == sessionID {
+                self.isSavingDraft = false
+                self.saveDraftTask = nil
+            }
+        }
+
+        guard self.editorSessionID == sessionID, !Task.isCancelled else {
+            return nil
+        }
+
+        do {
+            let artifacts = try await engine.makeDraftArtifacts(thumbnailMaxLongEdge: 512.0)
+
+            guard self.editorSessionID == sessionID, !Task.isCancelled else {
+                return nil
+            }
+
+            let savedDraft = try await self.persistDraft(
+                settings: draftSettings,
+                artifacts: artifacts,
+                snapshot: persistenceSnapshot,
+                sessionID: sessionID
+            )
+            if persistenceSnapshot.existingDraftID == nil && persistenceSnapshot.isTemporarySource {
+                didConsumeTemporarySource = true
+            }
+
+            await self.reloadDrafts()
+            if self.editorSessionID == sessionID {
+                self.saveDraftTask = nil
+                self.isSavingDraft = false
+                self.closeEditor(clearToast: false)
+            }
+            self.showToast("Draft saved")
+            return savedDraft
+        } catch is CancellationError {
+            return nil
+        } catch {
+            guard self.editorSessionID == sessionID else { return nil }
+            self.errorMessage = error.localizedDescription
+            throw error
+        }
     }
 
     @discardableResult
@@ -980,6 +1030,12 @@ final class EditorViewModel {
         return saved
     }
 
+    private func clearToast() {
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
+        toastMessage = nil
+    }
+
     func showToast(_ message: String, duration: Duration = .seconds(2.5)) {
         toastDismissTask?.cancel()
         toastMessage = message
@@ -1004,6 +1060,31 @@ final class EditorViewModel {
     // MARK: - DEBUG Simulator Smoke Hook
 
     #if DEBUG
+    private enum SmokeHookError: Error, LocalizedError {
+        case actionUnavailable(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .actionUnavailable(let reason):
+                return reason
+            }
+        }
+    }
+
+    @discardableResult
+    private func persistCurrentDraft(
+        settings: DraftSettings,
+        artifacts: DraftArtifacts,
+        sessionID: UUID
+    ) async throws -> Draft {
+        try await persistDraft(
+            settings: settings,
+            artifacts: artifacts,
+            snapshot: currentDraftPersistenceSnapshot(),
+            sessionID: sessionID
+        )
+    }
+
     func runSmokeHook(_ config: SmokeHookConfig) async {
         await bootstrap()
 
@@ -1141,16 +1222,28 @@ final class EditorViewModel {
                     #else
                     skipPhotos = false
                     #endif
-                    let exportResult = try await engine.exportFullResolution(
-                        settings: currentRenderSettings(),
-                        skipPhotosSave: skipPhotos,
-                        progress: { _ in }
-                    )
+                    guard let task = startExportTask(skipPhotosSave: skipPhotos) else {
+                        throw SmokeHookError.actionUnavailable("Export unavailable (canSave=false)")
+                    }
+                    guard let exportResult = try await task.value else {
+                        throw CancellationError()
+                    }
                     print(String(format: "GW export_ms=%.1f saved=%@", exportResult.exportMilliseconds, exportResult.savedToPhotos ? "1" : "0"))
                     fflush(stdout)
                     if let tempURL = exportResult.exportedFileURL {
                         try? FileManager.default.removeItem(at: tempURL)
                     }
+                }
+
+                if config.runDone {
+                    guard let task = startSaveDraftTask() else {
+                        throw SmokeHookError.actionUnavailable("Done unavailable (canSave=false)")
+                    }
+                    guard let savedDraft = try await task.value else {
+                        throw CancellationError()
+                    }
+                    print("GW done draft=\(savedDraft.id.uuidString)")
+                    fflush(stdout)
                 }
             }
         } catch {

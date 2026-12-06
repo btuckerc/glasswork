@@ -24,6 +24,10 @@ struct EditorView: View {
                 exportProgressOverlay
             }
 
+            if viewModel.isSavingDraft {
+                savingDraftOverlay
+            }
+
             if let error = viewModel.errorMessage, !viewModel.isLoadingPhoto {
                 errorBanner(error)
             }
@@ -38,9 +42,9 @@ struct EditorView: View {
                 viewModel.cancelEditor()
             }
             .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(viewModel.isExporting ? GlassworkTheme.textSecondary.opacity(0.4) : GlassworkTheme.textSecondary)
-            .disabled(viewModel.isExporting)
-            .accessibilityHidden(viewModel.isExporting)
+            .foregroundStyle(viewModel.isSavingOrExporting ? GlassworkTheme.textSecondary.opacity(0.4) : GlassworkTheme.textSecondary)
+            .disabled(viewModel.isSavingOrExporting)
+            .accessibilityHidden(viewModel.isSavingOrExporting)
             .frame(minWidth: 64, alignment: .leading)
 
             Spacer()
@@ -63,7 +67,7 @@ struct EditorView: View {
             Spacer()
 
             Button("Done") {
-                viewModel.exportAndSaveToPhotos()
+                viewModel.saveDraftAndClose()
             }
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(viewModel.canSave ? GlassworkTheme.accent : GlassworkTheme.accent.opacity(0.4))
@@ -249,6 +253,7 @@ struct EditorView: View {
             apertureSection
             distanceMappingSection
             footerBar
+            exportActionButton
         }
         .padding(.top, 12)
         .padding(.bottom, 10)
@@ -493,10 +498,38 @@ struct EditorView: View {
                 viewModel.resetControls()
             }
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(GlassworkTheme.accent)
+            .foregroundStyle(viewModel.isSavingOrExporting ? GlassworkTheme.accent.opacity(0.4) : GlassworkTheme.accent)
+            .disabled(viewModel.isSavingOrExporting)
         }
         .padding(.horizontal, 16)
         .padding(.top, 2)
+    }
+
+    private var exportActionButton: some View {
+        Button {
+            viewModel.exportToPhotos()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Export")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(viewModel.canSave ? GlassworkTheme.textPrimary : GlassworkTheme.textTertiary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 42)
+            .background(GlassworkTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        viewModel.canSave ? GlassworkTheme.border : GlassworkTheme.border.opacity(0.5),
+                        lineWidth: 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!viewModel.canSave)
+        .padding(.horizontal, 16)
     }
 
     // MARK: - Overlays
@@ -544,6 +577,29 @@ struct EditorView: View {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
+            .background(GlassworkTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(GlassworkTheme.border, lineWidth: 1)
+            )
+        }
+    }
+
+    private var savingDraftOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.65)
+                .ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .tint(GlassworkTheme.accent)
+                    .scaleEffect(1.1)
+                Text("SAVING DRAFT")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .tracking(1.6)
+                    .foregroundStyle(GlassworkTheme.textPrimary)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 18)
             .background(GlassworkTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
