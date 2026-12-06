@@ -71,3 +71,33 @@ struct ApertureMarkView: View {
         .frame(width: size, height: size)
     }
 }
+
+/// Shared floating toast pill displayed above StartView and EditorView.
+struct GlassworkToastView: View {
+    let message: String
+
+    var body: some View {
+        VStack {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(GlassworkTheme.statusGreen)
+                Text(message)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(GlassworkTheme.textPrimary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(GlassworkTheme.surfaceElevated, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(GlassworkTheme.border, lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.5), radius: 10, y: 4)
+            .padding(.top, 56)
+
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}

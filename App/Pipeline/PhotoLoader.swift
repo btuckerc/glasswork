@@ -54,6 +54,7 @@ struct LoadedPhoto {
     let fPxExport: Float
     let metadata: PhotoMetadata
     let sourceProperties: ImagePropertiesBox
+    let resolvedUTTypeIdentifier: String
 }
 
 enum PhotoLoader {
@@ -61,6 +62,29 @@ enum PhotoLoader {
     static let exportMaxPixels: CGFloat = 12_000_000.0
     static let maxTextureDimension: CGFloat = 16_384.0
     static let validFocalLength35mmRange: ClosedRange<Float> = 8.0 ... 1200.0
+
+    static func load(
+        fileURL: URL,
+        typeHint: UTType?,
+        metal: MetalContext
+    ) throws -> LoadedPhoto {
+        guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true,
+              let size = values.fileSize,
+              size > 0
+        else {
+            throw PhotoLoaderError.unreadableImageData
+        }
+
+        let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil)
+        return try decodePhoto(
+            source: source,
+            typeHint: typeHint,
+            makeRAWFilter: { _ in CIRAWFilter(imageURL: fileURL) },
+            makeCIImage: { options in CIImage(contentsOf: fileURL, options: options) },
+            metal: metal
+        )
+    }
 
     static func load(
         data: Data,
@@ -71,8 +95,24 @@ enum PhotoLoader {
             throw PhotoLoaderError.unreadableImageData
         }
 
-        // Inspect container metadata & exact UTType via ImageIO at the primary image index
         let source = CGImageSourceCreateWithData(data as CFData, nil)
+        return try decodePhoto(
+            source: source,
+            typeHint: typeHint,
+            makeRAWFilter: { resolvedType in CIRAWFilter(imageData: data, identifierHint: resolvedType?.identifier) },
+            makeCIImage: { options in CIImage(data: data, options: options) },
+            metal: metal
+        )
+    }
+
+    private static func decodePhoto(
+        source: CGImageSource?,
+        typeHint: UTType?,
+        makeRAWFilter: (UTType?) -> CIRAWFilter?,
+        makeCIImage: ([CIImageOption: Any]) -> CIImage?,
+        metal: MetalContext
+    ) throws -> LoadedPhoto {
+        // Inspect container metadata & exact UTType via ImageIO at the primary image index
         let detectedTypeID = source.flatMap { CGImageSourceGetType($0) as String? }
         let resolvedType: UTType? = detectedTypeID.flatMap(UTType.init) ?? typeHint
 
@@ -116,7 +156,7 @@ enum PhotoLoader {
         let decodedCI: CIImage
         let sourceKind: PhotoSourceKind
 
-        if isRAW, let rawFilter = CIRAWFilter(imageData: data, identifierHint: resolvedType?.identifier) {
+        if isRAW, let rawFilter = makeRAWFilter(resolvedType) {
             rawFilter.boostAmount = 0.0
             rawFilter.extendedDynamicRangeAmount = 1.0
             if rawFilter.isLocalToneMapSupported {
@@ -151,7 +191,7 @@ enum PhotoLoader {
                 .expandToHDR: true,
                 .applyOrientationProperty: true,
             ]
-            guard let ci = CIImage(data: data, options: options) else {
+            guard let ci = makeCIImage(options) else {
                 throw PhotoLoaderError.decodeFailed
             }
             decodedCI = normalizeOrigin(ci)
@@ -258,13 +298,16 @@ enum PhotoLoader {
             exportHeight: exportH
         )
 
+        let resolvedUTTypeIdentifier = resolvedType?.identifier ?? typeHint?.identifier ?? UTType.data.identifier
+
         return LoadedPhoto(
             previewTexture: previewTex,
             exportTexture: exportTex,
             fPxPreview: fPxPreview,
             fPxExport: fPxExport,
             metadata: metadata,
-            sourceProperties: ImagePropertiesBox(properties: propertiesDict)
+            sourceProperties: ImagePropertiesBox(properties: propertiesDict),
+            resolvedUTTypeIdentifier: resolvedUTTypeIdentifier
         )
     }
 

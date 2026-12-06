@@ -7,11 +7,15 @@ struct GlassworkApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
+            ZStack {
                 if viewModel.isEditorPresented {
                     EditorView(viewModel: viewModel)
                 } else {
                     StartView(viewModel: viewModel)
+                }
+
+                if let toast = viewModel.toastMessage {
+                    GlassworkToastView(message: toast)
                 }
             }
             .preferredColorScheme(.dark)

@@ -63,7 +63,7 @@ final class PSFBankGPU {
             loadedLenses = try Self.makeSyntheticFallbackLenses()
         }
 
-        var options: [LensOption] = [.bypass]
+        var options: [LensOption] = []
         var byID: [String: PSFLensGPU] = [:]
 
         for (lensData, rotates) in loadedLenses {
@@ -71,8 +71,9 @@ final class PSFBankGPU {
             options.append(gpuLens.option)
             byID[lensData.entry.id] = gpuLens
         }
+        options.append(.bypass)
 
-        self.lensOptions = options
+        self.lensOptions = LensOption.ordered(options)
         self.gpuLensesByID = byID
     }
 

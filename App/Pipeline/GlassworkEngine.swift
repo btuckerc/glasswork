@@ -29,6 +29,7 @@ actor GlassworkEngine {
 
     private var activePhoto: LoadedPhoto?
     private var activeDepth: GuidedDepthResult?
+    private var activeDepthCache: DraftDepthCache?
     private var lastPreviewRendered: (any MTLTexture)?
     private var lastPreviewIsDisplayLinear: Bool = false
 
@@ -61,6 +62,7 @@ actor GlassworkEngine {
     func clearSession() {
         activePhoto = nil
         activeDepth = nil
+        activeDepthCache = nil
         lastPreviewRendered = nil
         lastPreviewIsDisplayLinear = false
         renderer.releaseScratchResources()
@@ -68,15 +70,53 @@ actor GlassworkEngine {
     }
 
     func loadAndEstimateDepth(
+        fileURL: URL,
+        typeHint: UTType?,
+        initialFocusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        cachedDepth: DraftDepthCache? = nil
+    ) throws -> SessionLoadOutput {
+        let photo = try PhotoLoader.load(fileURL: fileURL, typeHint: typeHint, metal: metal)
+        return try estimateDepthAndStoreSession(
+            photo: photo,
+            initialFocusPoint: initialFocusPoint,
+            cachedDepth: cachedDepth
+        )
+    }
+
+    func loadAndEstimateDepth(
         data: Data,
         typeHint: UTType?,
-        initialFocusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5)
+        initialFocusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        cachedDepth: DraftDepthCache? = nil
     ) throws -> SessionLoadOutput {
         let photo = try PhotoLoader.load(data: data, typeHint: typeHint, metal: metal)
-        let modelOutput = try depthEstimator.estimate(
-            sourceTexture: photo.previewTexture,
-            fPxSource: photo.fPxPreview
+        return try estimateDepthAndStoreSession(
+            photo: photo,
+            initialFocusPoint: initialFocusPoint,
+            cachedDepth: cachedDepth
         )
+    }
+
+    private func estimateDepthAndStoreSession(
+        photo: LoadedPhoto,
+        initialFocusPoint: CGPoint,
+        cachedDepth: DraftDepthCache?
+    ) throws -> SessionLoadOutput {
+        let modelOutput: DepthModelOutput
+        if let cachedDepth,
+           let restored = try? depthEstimator.makeModelOutput(
+               from: cachedDepth,
+               sourceTexture: photo.previewTexture,
+               expectedFPxSource: photo.fPxPreview
+           )
+        {
+            modelOutput = restored
+        } else {
+            modelOutput = try depthEstimator.estimate(
+                sourceTexture: photo.previewTexture,
+                fPxSource: photo.fPxPreview
+            )
+        }
         let guided = try upsampler.upsamplePreview(
             previewLinearRGB: photo.previewTexture,
             modelOutput: modelOutput
@@ -84,6 +124,7 @@ actor GlassworkEngine {
 
         self.activePhoto = photo
         self.activeDepth = guided
+        self.activeDepthCache = modelOutput.depthCache
         self.lastPreviewRendered = photo.previewTexture
         self.lastPreviewIsDisplayLinear = false
 
@@ -97,7 +138,24 @@ actor GlassworkEngine {
             previewOriginal: TextureBox(texture: photo.previewTexture),
             previewDepth: TextureBox(texture: guided.previewDepthTexture),
             depthMilliseconds: guided.depthMilliseconds,
-            initialFocusDistanceMeters: initialFocusM
+            initialFocusDistanceMeters: initialFocusM,
+            resolvedUTTypeIdentifier: photo.resolvedUTTypeIdentifier
+        )
+    }
+
+    func makeDraftArtifacts(thumbnailMaxLongEdge: CGFloat = 512.0) throws -> DraftArtifacts {
+        guard let rendered = lastPreviewRendered ?? activePhoto?.previewTexture else {
+            throw GlassworkEngineError.noPhotoLoaded
+        }
+        let thumbnailJPEG = try PhotoExporter.renderThumbnailJPEG(
+            renderedTexture: rendered,
+            metal: metal,
+            skipToneMap: lastPreviewRendered != nil ? lastPreviewIsDisplayLinear : false,
+            maxLongEdge: thumbnailMaxLongEdge
+        )
+        return DraftArtifacts(
+            thumbnailJPEG: thumbnailJPEG,
+            depthCache: activeDepthCache
         )
     }
 

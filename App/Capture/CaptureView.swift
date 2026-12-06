@@ -14,7 +14,7 @@ struct CaptureView: View {
 
     private var framingGuide: FramingGuideSpec {
         FramingGuideSpec.make(
-            selectedLens: editorViewModel.selectedLens,
+            selectedLens: editorViewModel.defaultSessionLens,
             hasBootstrappedLenses: editorViewModel.availableLenses.contains(where: { !$0.isBypass }),
             displayZoom: viewModel.currentDisplayZoom
         )

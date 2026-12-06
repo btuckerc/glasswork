@@ -29,6 +29,13 @@ enum PhotoSourceKind: String, Sendable, Equatable {
 struct LensOption: Identifiable, Sendable, Equatable, Hashable {
     static let bypassID = "bypass"
     static let defaultID = "summilux-35"
+    static let defaultStop: Float = 2.8
+    static let preferredOrder: [String] = [
+        "summilux-35",
+        "planar-50",
+        "biotar-58",
+        "nikkor-85",
+    ]
 
     let id: String
     let isBypass: Bool
@@ -57,6 +64,54 @@ struct LensOption: Identifiable, Sendable, Equatable, Hashable {
             return "BYPASS · NATIVE"
         }
         return "\(headerShortName) · \(Self.formatStop(stop))"
+    }
+
+    func preferredDefaultStop() -> Float {
+        Self.nearestStop(to: Self.defaultStop, in: stops)
+    }
+
+    static func nearestStop(to target: Float, in stops: [Float]) -> Float {
+        guard var best = stops.first else { return target }
+        var bestDist = abs(best - target)
+        for s in stops.dropFirst() {
+            let d = abs(s - target)
+            if d < bestDist {
+                bestDist = d
+                best = s
+            }
+        }
+        return best
+    }
+
+    static func ordered(_ options: [LensOption]) -> [LensOption] {
+        let nonBypass = options.filter { !$0.isBypass }
+        let bypasses = options.filter { $0.isBypass }
+        let sortedNonBypass = nonBypass.enumerated().sorted { lhs, rhs in
+            let lhsRank = preferredOrder.firstIndex(of: lhs.element.id) ?? Int.max
+            let rhsRank = preferredOrder.firstIndex(of: rhs.element.id) ?? Int.max
+            if lhsRank != rhsRank {
+                return lhsRank < rhsRank
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+        return sortedNonBypass + bypasses
+    }
+
+    static func fallbackShortName(for lensID: String) -> String {
+        switch lensID.lowercased() {
+        case bypassID:
+            return "BYPASS"
+        case "summilux-35":
+            return "SUMMILUX 35"
+        case "planar-50":
+            return "PLANAR 50"
+        case "biotar-58":
+            return "BIOTAR 58"
+        case "nikkor-85":
+            return "NIKKOR 85"
+        default:
+            return lensID.replacingOccurrences(of: "-", with: " ").uppercased()
+        }
     }
 
     static func defaultOption(in options: [LensOption]) -> LensOption {
@@ -185,11 +240,24 @@ struct ColorProfileOption: Identifiable, Sendable, Equatable, Hashable {
         isNative: true
     )
 
+    static func chipLabel(for profileID: String) -> String {
+        switch profileID {
+        case leicaStandardID:
+            return "LEICA"
+        case leicaMonoID:
+            return "MONO"
+        case nativeID:
+            return "NATIVE"
+        default:
+            return profileID.uppercased()
+        }
+    }
+
     static func from(profile: ColorProfile) -> ColorProfileOption {
         let chip: String
         switch profile.id {
         case leicaStandardID:
-            chip = "LEICA-STYLE"
+            chip = "LEICA"
         case leicaMonoID:
             chip = "MONO"
         case nativeID:
@@ -263,6 +331,12 @@ struct SessionLoadOutput: Sendable {
     let previewDepth: TextureBox
     let depthMilliseconds: Double
     let initialFocusDistanceMeters: Float
+    let resolvedUTTypeIdentifier: String
+}
+
+struct DraftArtifacts: Sendable {
+    let thumbnailJPEG: Data
+    let depthCache: DraftDepthCache?
 }
 
 struct PreviewRenderOutput: Sendable {
@@ -300,6 +374,8 @@ struct SmokeHookConfig: Sendable, Equatable {
     let colorProfileID: String?
     /// -GWColorSelfTest 1: verify Metal colour pass against CPU `ColorProfile.apply` and exit.
     let runColorSelfTest: Bool
+    /// -GWDraftSelfTest 1: create, list, reload, verify, and delete a draft from `-GWFixture`, then exit.
+    let runDraftSelfTest: Bool
     let runExport: Bool
     /// -GWSaveToPhotos 1: also save the export to Photos in the simulator (evidence runs).
     let saveToPhotos: Bool
@@ -316,8 +392,9 @@ struct SmokeHookConfig: Sendable, Equatable {
         let rawFixture = value(after: "-GWFixture")
         let fixturePath = (rawFixture?.isEmpty == false) ? rawFixture : nil
         let runColorSelfTest = value(after: "-GWColorSelfTest") == "1"
+        let runDraftSelfTest = value(after: "-GWDraftSelfTest") == "1"
 
-        guard fixturePath != nil || runColorSelfTest else {
+        guard fixturePath != nil || runColorSelfTest || runDraftSelfTest else {
             return nil
         }
 
@@ -362,6 +439,7 @@ struct SmokeHookConfig: Sendable, Equatable {
             mapping: mapping,
             colorProfileID: colorProfileID,
             runColorSelfTest: runColorSelfTest,
+            runDraftSelfTest: runDraftSelfTest,
             runExport: runExport,
             saveToPhotos: saveToPhotos
         )

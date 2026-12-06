@@ -24,10 +24,6 @@ struct EditorView: View {
                 exportProgressOverlay
             }
 
-            if let toast = viewModel.toastMessage {
-                toastOverlay(toast)
-            }
-
             if let error = viewModel.errorMessage, !viewModel.isLoadingPhoto {
                 errorBanner(error)
             }
@@ -42,7 +38,9 @@ struct EditorView: View {
                 viewModel.cancelEditor()
             }
             .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(GlassworkTheme.textSecondary)
+            .foregroundStyle(viewModel.isExporting ? GlassworkTheme.textSecondary.opacity(0.4) : GlassworkTheme.textSecondary)
+            .disabled(viewModel.isExporting)
+            .accessibilityHidden(viewModel.isExporting)
             .frame(minWidth: 64, alignment: .leading)
 
             Spacer()
@@ -373,7 +371,7 @@ struct EditorView: View {
                 .padding(.horizontal, 16)
             }
 
-            Text("Leica-style colour fitted from Leica raw/JPEG pairs. Not affiliated with Leica.")
+            Text("Leica colour is fitted from Leica raw/JPEG pairs; not affiliated with Leica.")
                 .font(.system(size: 9, weight: .regular))
                 .foregroundStyle(GlassworkTheme.textTertiary)
                 .lineLimit(1)
@@ -552,30 +550,6 @@ struct EditorView: View {
                     .strokeBorder(GlassworkTheme.border, lineWidth: 1)
             )
         }
-    }
-
-    private func toastOverlay(_ message: String) -> some View {
-        VStack {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(GlassworkTheme.statusGreen)
-                Text(message)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(GlassworkTheme.textPrimary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(GlassworkTheme.surfaceElevated, in: Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(GlassworkTheme.border, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.5), radius: 10, y: 4)
-            .padding(.top, 56)
-
-            Spacer()
-        }
-        .transition(.opacity)
     }
 
     private func errorBanner(_ message: String) -> some View {

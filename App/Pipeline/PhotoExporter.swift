@@ -6,6 +6,7 @@ import Photos
 
 enum PhotoExporterError: Error, LocalizedError {
     case ciImageCreationFailed
+    case thumbnailEncodingFailed
     case photoLibraryPermissionDenied
     case saveFailed(String)
 
@@ -13,6 +14,8 @@ enum PhotoExporterError: Error, LocalizedError {
         switch self {
         case .ciImageCreationFailed:
             return "Failed to convert rendered Metal texture to Core Image."
+        case .thumbnailEncodingFailed:
+            return "Failed to encode draft JPEG thumbnail."
         case .photoLibraryPermissionDenied:
             return "Photo Library add permission was denied."
         case .saveFailed(let reason):
@@ -113,6 +116,8 @@ enum PhotoExporter {
             throw PhotoExporterError.photoLibraryPermissionDenied
         }
 
+        try Task.checkCancellation()
+
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 let request = PHAssetCreationRequest.forAsset()
@@ -125,6 +130,86 @@ enum PhotoExporter {
         }
 
         return (true, nil)
+    }
+
+    /// Renders an sRGB JPEG thumbnail (capped at `maxLongEdge` px on the long edge) from a rendered
+    /// preview Metal texture (extended linear Display P3).
+    static func renderThumbnailJPEG(
+        renderedTexture: any MTLTexture,
+        metal: MetalContext,
+        skipToneMap: Bool = false,
+        maxLongEdge: CGFloat = 512.0,
+        quality: CGFloat = 0.85
+    ) throws -> Data {
+        let w = renderedTexture.width
+        let h = renderedTexture.height
+
+        let renderInputTexture: any MTLTexture
+        if skipToneMap {
+            renderInputTexture = renderedTexture
+        } else {
+            let tonemapped = try metal.makeTexture2D(
+                width: w,
+                height: h,
+                pixelFormat: .rgba16Float,
+                usage: [.shaderRead, .shaderWrite],
+                storageMode: .private
+            )
+            guard let cb = metal.commandQueue.makeCommandBuffer(),
+                  let enc = cb.makeComputeCommandEncoder()
+            else {
+                throw MetalContextError.commandQueueUnavailable
+            }
+
+            var params = ExportToneMapParams(width: UInt32(w), height: UInt32(h), applySRGBOETF: 0)
+            enc.setComputePipelineState(metal.exportToneMapP3PSO)
+            enc.setTexture(renderedTexture, index: 0)
+            enc.setTexture(tonemapped, index: 1)
+            enc.setBytes(&params, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
+            MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: w, height: h)
+            enc.endEncoding()
+            try MetalContext.commitAndWait(cb, label: "PhotoExporter.renderThumbnailJPEG")
+            renderInputTexture = tonemapped
+        }
+
+        guard let rawCI = CIImage(
+            mtlTexture: renderInputTexture,
+            options: [.colorSpace: metal.extendedLinearP3]
+        )?.oriented(.downMirrored) else {
+            throw PhotoExporterError.ciImageCreationFailed
+        }
+
+        let origin = rawCI.extent.origin
+        let normalizedCI: CIImage
+        if origin.x == 0 && origin.y == 0 {
+            normalizedCI = rawCI
+        } else {
+            normalizedCI = rawCI.transformed(by: CGAffineTransform(translationX: -origin.x, y: -origin.y))
+        }
+
+        let longEdge = max(CGFloat(w), CGFloat(h))
+        let scale = longEdge > maxLongEdge ? (maxLongEdge / longEdge) : 1.0
+        let thumbW = max(2, Int((CGFloat(w) * scale).rounded()))
+        let thumbH = max(2, Int((CGFloat(h) * scale).rounded()))
+        let sx = CGFloat(thumbW) / CGFloat(w)
+        let sy = CGFloat(thumbH) / CGFloat(h)
+
+        let scaledCI = normalizedCI
+            .samplingLinear()
+            .transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+            .cropped(to: CGRect(x: 0, y: 0, width: thumbW, height: thumbH))
+
+        let qualityKey = CIImageRepresentationOption(
+            rawValue: kCGImageDestinationLossyCompressionQuality as String
+        )
+        guard let jpegData = metal.ciContext.jpegRepresentation(
+            of: scaledCI,
+            colorSpace: metal.sRGB,
+            options: [qualityKey: quality]
+        ), !jpegData.isEmpty else {
+            throw PhotoExporterError.thumbnailEncodingFailed
+        }
+        return jpegData
     }
 
     #if DEBUG

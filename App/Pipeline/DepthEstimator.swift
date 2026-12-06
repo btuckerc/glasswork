@@ -36,6 +36,7 @@ struct DepthModelOutput {
     let invDepthToMetricScale: Float // Float(modelWidth) / fPxModel
     let maxMetricInvDepth: Float
     let elapsedMilliseconds: Double
+    let depthCache: DraftDepthCache?
 }
 
 /// Runs Depth Pro 2 (`depthpro2-b_{768x1024,1024x768}_w1.mlmodelc`) via Core ML on `.cpuAndGPU` with
@@ -195,6 +196,90 @@ final class DepthEstimator {
             print("GW depthdbg in=[\(ilo), \(ihi)] inStrides=\(frameArray.strides) out=\(outW)x\(outH) inv=[\(lo), \(hi)] mean=\(sum / Double(invDepthFloats.count)) outType=\(invDepthArray.dataType.rawValue) outStrides=\(invDepthArray.strides) fPxModel=\(fPxModel)")
         }
         #endif
+        let depthCache = try? DraftDepthCache(
+            modelWidth: outW,
+            modelHeight: outH,
+            fPxModel: fPxModel,
+            inverseDepthFloats: invDepthFloats
+        )
+        let elapsedMS = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        return try buildModelOutput(
+            invDepthFloats: invDepthFloats,
+            outW: outW,
+            outH: outH,
+            scaledSrcW: scaledSrcW,
+            scaledSrcH: scaledSrcH,
+            cropOffsetX: cropOffsetX,
+            cropOffsetY: cropOffsetY,
+            fPxModel: fPxModel,
+            elapsedMS: elapsedMS,
+            depthCache: depthCache
+        )
+    }
+
+    /// Rebuilds a `DepthModelOutput` from a cached `DraftDepthCache` (`depth.bin`) without loading
+    /// or running Depth Pro 2. Throws if the cache is incompatible or contains invalid depth values.
+    func makeModelOutput(
+        from cache: DraftDepthCache,
+        sourceTexture: any MTLTexture,
+        expectedFPxSource: Float
+    ) throws -> DepthModelOutput {
+        let startTime = CFAbsoluteTimeGetCurrent()
+        let srcW = sourceTexture.width
+        let srcH = sourceTexture.height
+        let isPortrait = srcH >= srcW
+        let cacheIsPortrait = cache.modelHeight >= cache.modelWidth
+        guard isPortrait == cacheIsPortrait else {
+            throw DepthEstimatorError.invalidModelOutput("Cached depth orientation does not match source image")
+        }
+
+        let modelW = cache.modelWidth
+        let modelH = cache.modelHeight
+        let scale = min(Float(modelW) / Float(srcW), Float(modelH) / Float(srcH))
+        let scaledSrcW = Float(srcW) * scale
+        let scaledSrcH = Float(srcH) * scale
+        let cropOffsetX = (scaledSrcW - Float(modelW)) * 0.5
+        let cropOffsetY = (scaledSrcH - Float(modelH)) * 0.5
+
+        let expectedFPxModel = expectedFPxSource * scale
+        guard cache.fPxModel.isFinite, cache.fPxModel > 0,
+              abs(cache.fPxModel - expectedFPxModel) <= max(1.0, expectedFPxModel * 0.02)
+        else {
+            throw DepthEstimatorError.invalidModelOutput("Cached fPxModel does not match source image")
+        }
+
+        let invDepthFloats = cache.decodeInverseDepthFloats()
+        guard invDepthFloats.count == modelW * modelH else {
+            throw DepthEstimatorError.invalidModelOutput("Cached depth pixel count mismatch")
+        }
+
+        let elapsedMS = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        return try buildModelOutput(
+            invDepthFloats: invDepthFloats,
+            outW: modelW,
+            outH: modelH,
+            scaledSrcW: scaledSrcW,
+            scaledSrcH: scaledSrcH,
+            cropOffsetX: cropOffsetX,
+            cropOffsetY: cropOffsetY,
+            fPxModel: cache.fPxModel,
+            elapsedMS: elapsedMS,
+            depthCache: cache
+        )
+    }
+
+    private func buildModelOutput(
+        invDepthFloats: [Float],
+        outW: Int,
+        outH: Int,
+        scaledSrcW: Float,
+        scaledSrcH: Float,
+        cropOffsetX: Float,
+        cropOffsetY: Float,
+        fPxModel: Float,
+        elapsedMS: Double,
+        depthCache: DraftDepthCache?
+    ) throws -> DepthModelOutput {
         // A prediction with no finite positive inverse depth anywhere (e.g. the simulator's all-zero
         // output) is a model failure, not an all-infinite scene.
         guard invDepthFloats.contains(where: { $0.isFinite && $0 > 0 }) else {
@@ -230,7 +315,6 @@ final class DepthEstimator {
         // Cap at 20 m^-1 (5 cm minimum distance) to prevent extreme outliers from near-zero noise
         let clampedMaxMetricInvZ = min(max(maxMetricInvZ * 1.1, 2.0), 20.0)
 
-        let elapsedMS = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
         return DepthModelOutput(
             coarseInverseDepthTexture: coarseTex,
             modelWidth: outW,
@@ -242,7 +326,8 @@ final class DepthEstimator {
             fPxModel: fPxModel,
             invDepthToMetricScale: invDepthToMetricScale,
             maxMetricInvDepth: clampedMaxMetricInvZ,
-            elapsedMilliseconds: elapsedMS
+            elapsedMilliseconds: elapsedMS,
+            depthCache: depthCache
         )
     }
 

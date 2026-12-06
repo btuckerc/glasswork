@@ -10,7 +10,7 @@ photo in scene-linear light along that depth.
 |---|---|---|
 | `Resources/Lenses/*.json` | Lens prescriptions (schema below) | data |
 | `Tools/optics/` | Python sequential ray tracer → PSF bank in `Resources/PSF/` | Linux / macOS (numpy, scipy) |
-| `Packages/GlassworkKit` | `GlassworkCore`: lens math, focal length, PSF bank reader, CPU reference renderer | Linux + macOS + iOS |
+| `Packages/GlassworkKit` | `GlassworkCore`: lens math, focal length, PSF bank reader, CPU reference renderer, colour profiles, `DraftStore` | Linux + macOS + iOS |
 | `Tools/oracle/` | macOS Core ML depth runner + CPU reference renderer + image diff oracle | macOS |
 | `App/` | SwiftUI app, in-app ProRAW capture (`App/Capture/`), Core ML depth, guided upsampler, Metal renderer, import/export | iOS 26 |
 | `Resources/Models/` | `depthpro2-b_{768x1024,1024x768}_w1.mlpackage` (gitignored; exported separately) | data |
@@ -138,9 +138,11 @@ emulation: an iPhone image reduced to three channels cannot recover another sens
 response (research: Leica-style rendering fitted from Leica's own raw→JPEG pairs; expected ~2–4 ΔE2000
 on broadband daylight scenes, worse under narrow-band light). Never call it an official Leica look.
 
-Profiles (ids): `leica-standard` (**default**, "Leica-style Standard", fitted), `leica-mono`
-("Leica-style Mono", parametric, not fitted), `native` (today's iPhone rendering, identity + the app's
-existing display/export transform). Default lens is `summilux-35`.
+Profiles (ids): `leica-standard` (**default**, "Leica-style Standard", fitted, chip `LEICA`), `leica-mono`
+("Leica-style Mono", parametric, not fitted, chip `MONO`), `native` (today's iPhone rendering, identity +
+the app's existing display/export transform, chip `NATIVE`). Default lens is `summilux-35` at `f/2.8`
+(nearest stop if a lens doesn't offer `2.8`); lens cards order Summilux 35, Planar 50, Biotar 58,
+Nikkor 85, and BYPASS last.
 
 Placement: after the bokeh composite, in scene-linear extended Display P3, before display and export.
 For ProRAW DNG (`renderedInput = false`), non-native profiles run their tone curve and produce
@@ -185,4 +187,12 @@ File `Resources/Color/<id>.json` (version 1):
 - Camera selection prefers `.builtInTripleCamera` (fallbacks: `.builtInDualWideCamera`, `.builtInWideAngleCamera`); exposes **1× / 2× / 4× / 8×** (no 0.5×) mapped through `displayVideoZoomFactorMultiplier` and `virtualDeviceSwitchOverVideoZoomFactors`.
 - `AVCapturePhotoOutput` targets 12 MP from `activeFormat.supportedMaxPhotoDimensions` with `isAppleProRAWEnabled = true` set before `startRunning()` (HEIC fallback), `isAutoDeferredPhotoDeliveryEnabled = false`, responsive capture + zero shutter lag when supported, `.balanced` prioritization, and iOS 26 deferred start when supported.
 - Captures deliver in-memory `Data` + `UTType.dng` (or `.heic`) into `EditorViewModel.loadCapturedPhoto(data:type:)` after `stopRunning()` reclaims camera buffers; nothing is saved to Photos at capture time.
-- Viewfinder draws an Equiv. Mag framing guide scaled by `f_native / f_virtual` for `EditorViewModel.selectedLens` (default `summilux-35` pre-bootstrap), accepts hardware shutters via `.onCameraCaptureEvent` (on `.ended`) plus `AVCaptureSystemZoomSlider` when `session.supportsControls`, handles interruptions and `systemPressureState`, and shows `"Camera unavailable on this device"` on Simulator.
+- Viewfinder draws an Equiv. Mag framing guide scaled by `f_native / f_virtual` for `EditorViewModel.defaultSessionLens` (the shared new-session default: `summilux-35`, `f/2.8`, `leica-standard`, Equiv. Mag), accepts hardware shutters via `.onCameraCaptureEvent` (on `.ended`) plus `AVCaptureSystemZoomSlider` when `session.supportsControls`, handles interruptions and `systemPressureState`, and shows `"Camera unavailable on this device"` on Simulator.
+
+## Drafts (`GlassworkCore.DraftStore`)
+
+- Stored in the app sandbox at `Application Support/Drafts/<uuid>/` and excluded from iCloud backup (`isExcludedFromBackup`).
+- Each draft folder holds `draft.json` (schema v1: ids, timestamps, source filename/UTType, lens, stop, normalized focus point, focus distance with `.infinity` encoded as `null`, distance mapping, colour profile id), `source.<ext>` (exact original picked/captured bytes), `thumb.jpg` (~512 px long edge sRGB JPEG of the rendered preview at save time), and optional `depth.bin` (little-endian `"GWDC"` v1 header + Float16 coarse inverse depth + `fPxModel` + model dimensions).
+- Both creates and updates are all-or-nothing directory swaps: the complete new version is staged in a sibling `.tmp-*` directory (hard-linking or copying `source.<ext>` and preserved `depth.bin` on update; moving/linking a `Caches` spool file on create), then directories swap (`<id>` → `<id>.old`, `.tmp-*` → `<id>`, delete `.old`). Store open (`DraftStore.init`) recovers leftovers (restoring `<id>.old` when `<id>` is missing and removing stray `.tmp-*`/`.old` directories), and listing ignores temp/old dirs.
+- Drafts are deleted **only** when the user explicitly chooses Delete (no draft cap and no automatic pruning). `list()` returns valid drafts; `listEntries()` also surfaces folders whose `draft.json` is missing/undecodable (or missing source/thumbnail) as unreadable, computed at list time and never persisted; listing never deletes anything. On the start screen, the `DRAFTS` header shows the count and total size on disk (e.g. `DRAFTS · 12 · 340 MB`), computed off the main thread when the list loads (`DraftStore.totalSizeBytes()`). Opening an unreadable draft is detected each time it is opened and shows `"Can't open this draft"` with **Delete** and **Keep**; nothing is persisted about the failure, so a transient failure never locks a draft out (next tap retries).
+- Original bytes are not held in memory across editing/export: new sessions spool the original to `Caches/GlassworkPendingSources/` at load and drop in-memory `Data`, while reopened drafts decode directly from the draft's `source.<ext>` URL. Reopening restores the saved focus distance without re-sampling until the user moves the reticle, and Done exports and persists the exact `previewedSettings` (monotonic preview generations + per-session id discard stale completions). While exporting, Cancel is disabled and hidden from accessibility; the export re-checks that its session is still current and not cancelled immediately before submitting the Photos change (aborting without saving if cancelled), and once submitted the Done flow always completes (draft + toast + return to start) even if the view is dismissed. Once Photos save succeeds, Done is never re-enabled for that session; if keeping the draft fails, the editor still closes to `StartView` with toast `"Saved to Photos · draft not kept: <reason>"`. Cancel leaves drafts unchanged.
