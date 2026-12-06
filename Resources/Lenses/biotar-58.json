@@ -1,0 +1,93 @@
+{
+  "id": "biotar-58",
+  "name": "Biotar 58mm f/2",
+  "source": "Carl Zeiss Jena Biotar 58/2 (Helios-44 ancestor); github.com/Amarthgul/ZemaxSims Zeiss/Biotar58mmf2 (Zemax EFL 58.041, BFL 37.818); Schott catalog nd/vd",
+  "confidence": "medium",
+  "patentFocalLength": 58.04129,
+  "targetFocalLength": 58.0,
+  "fNumber": 2.0,
+  "apertureBlades": 12,
+  "bladeCurvature": 1.0,
+  "notes": "Zemax DIAM taken as semi-diameter; stop semi-diameter 9.83 from the file. Swirl comes from rear-barrel vignetting, approximated by the element clear apertures.",
+  "surfaces": [
+    {
+      "radius": 37.225,
+      "thickness": 4.81,
+      "nd": 1.62041,
+      "vd": 60.32,
+      "semiDiameter": 15.0
+    },
+    {
+      "radius": 136.365,
+      "thickness": 1.86,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 15.0
+    },
+    {
+      "radius": 25.33,
+      "thickness": 9.07,
+      "nd": 1.60311,
+      "vd": 60.6,
+      "semiDiameter": 14.0
+    },
+    {
+      "radius": -124.255,
+      "thickness": 1.32,
+      "nd": 1.58215,
+      "vd": 42.03,
+      "semiDiameter": 14.0
+    },
+    {
+      "radius": 15.995,
+      "thickness": 4.23,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 10.0
+    },
+    {
+      "radius": 0.0,
+      "thickness": 5.1,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 9.825791857974158,
+      "stop": true
+    },
+    {
+      "radius": -16.62,
+      "thickness": 1.32,
+      "nd": 1.58144,
+      "vd": 40.85,
+      "semiDiameter": 10.0
+    },
+    {
+      "radius": 66.085,
+      "thickness": 6.25,
+      "nd": 1.62041,
+      "vd": 60.32,
+      "semiDiameter": 12.0
+    },
+    {
+      "radius": -22.21,
+      "thickness": 0.14,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 12.0
+    },
+    {
+      "radius": 191.54,
+      "thickness": 4.94,
+      "nd": 1.67003,
+      "vd": 47.11,
+      "semiDiameter": 13.0
+    },
+    {
+      "radius": -52.725,
+      "thickness": 37.68512416726371,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 13.0
+    }
+  ],
+  "imageDistance": 37.68512416726371
+}

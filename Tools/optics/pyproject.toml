@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "optics"
+version = "0.1.0"
+description = "Sequential ray tracer and PSF bank generator for Glasswork"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["optics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

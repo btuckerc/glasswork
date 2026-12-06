@@ -1,0 +1,135 @@
+{
+  "id": "summilux-35",
+  "name": "Leica Summilux-M 35mm f/1.4 ASPH (1994)",
+  "source": "US 5,161,060 Example 1 (FIG. 1); PhotonsToPhotos US005161060_Example01P",
+  "confidence": "high",
+  "patentFocalLength": 35.4112,
+  "targetFocalLength": 35.0,
+  "fNumber": 1.4,
+  "apertureBlades": 9,
+  "bladeCurvature": 0.2,
+  "surfaces": [
+    {
+      "radius": -110.114,
+      "thickness": 2.01,
+      "nd": 1.503,
+      "vd": 56.1,
+      "semiDiameter": 17.0
+    },
+    {
+      "radius": 24.92,
+      "thickness": 7.4,
+      "nd": 1.82,
+      "vd": 45.1,
+      "semiDiameter": 16.0
+    },
+    {
+      "radius": -305.0,
+      "thickness": 0.1,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 16.0
+    },
+    {
+      "radius": 28.346,
+      "thickness": 6.07,
+      "nd": 1.82,
+      "vd": 45.1,
+      "semiDiameter": 14.0,
+      "conic": 0.0,
+      "aspheric": [
+        -1.094418e-05,
+        -8.429959e-09,
+        -2.548981e-10,
+        6.28835e-13
+      ]
+    },
+    {
+      "radius": -57.56,
+      "thickness": 1.61,
+      "nd": 1.694,
+      "vd": 31.0,
+      "semiDiameter": 13.5
+    },
+    {
+      "radius": 16.624,
+      "thickness": 4.34,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 11.0
+    },
+    {
+      "stop": true,
+      "radius": 0.0,
+      "thickness": 1.66,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 9.871
+    },
+    {
+      "radius": -197.204,
+      "thickness": 6.07,
+      "nd": 1.792,
+      "vd": 47.2,
+      "semiDiameter": 10.6
+    },
+    {
+      "radius": -38.628,
+      "thickness": 1.5,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 10.6
+    },
+    {
+      "radius": -21.142,
+      "thickness": 1.72,
+      "nd": 1.652,
+      "vd": 33.6,
+      "semiDiameter": 10.6
+    },
+    {
+      "radius": 101.985,
+      "thickness": 5.86,
+      "nd": 1.82,
+      "vd": 45.1,
+      "semiDiameter": 12.5
+    },
+    {
+      "radius": -21.905,
+      "thickness": 0.11,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 13.0
+    },
+    {
+      "radius": 60.026,
+      "thickness": 5.94,
+      "nd": 1.82,
+      "vd": 45.1,
+      "semiDiameter": 14.0,
+      "conic": 0.0,
+      "aspheric": [
+        -5.941846e-06,
+        5.302413e-09,
+        -2.130796e-11,
+        1.549783e-14
+      ]
+    },
+    {
+      "radius": -31.325,
+      "thickness": 2.05,
+      "nd": 1.624,
+      "vd": 36.1,
+      "semiDiameter": 14.0
+    },
+    {
+      "radius": 31.325,
+      "thickness": 19.595,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 14.5
+    }
+  ],
+  "imageDistance": 19.595,
+  "notes": "Radii, thicknesses, glass properties, and imageDistance (19.595 mm) are verbatim from US 5,161,060 Example 1 (nominal f=35 mm; computed paraxial EFL=35.4112 mm, BFL=19.6359 mm). Patent tabulates mercury e-line values (n_e, v_e at 546.07 nm), stored verbatim in nd/vd. Surfaces 4 and 13 use Leica's implicit chord equation p = sum_{n=1..6} K(n)*((r^2+p^2)/2)^n (S4: K=[3.5278e-2, -3.9034e-5, -3.1407e-7, 5.1317e-9, -6.7514e-11, 3.0151e-13]; S13: K=[1.6659e-2, -2.3435e-5, 3.2059e-8, 2.0560e-10, -5.5738e-12, 2.3730e-14]), converted via least-squares fit over r<=14.0 mm to standard even aspheres [A4, A6, A8, A10] with conic=0 (max sag residual 0.97 um on S4, 0.08 um on S13; axial focus within 0.03 mm of exact chord trace). Semi-diameters were estimated from real marginal/chief rays and 46 mm filter geometry (100% on-axis f/1.4 throughput, 46.0% corner throughput at 31.4 deg, all element/air edge clearances >= 0.100 mm); bladeCurvature=0.2 estimated for the 1994 9-blade iris."
+}

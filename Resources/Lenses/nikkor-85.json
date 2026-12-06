@@ -1,0 +1,142 @@
+{
+  "id": "nikkor-85",
+  "name": "AF Nikkor 85mm f/1.4D IF",
+  "source": "US 5,640,277 Example 1; PhotonsToPhotos US005640277_Example01",
+  "confidence": "high",
+  "patentFocalLength": 85.0001,
+  "targetFocalLength": 85.0,
+  "fNumber": 1.43,
+  "apertureBlades": 9,
+  "bladeCurvature": 0.7,
+  "surfaces": [
+    {
+      "radius": 54.6447,
+      "thickness": 10.4,
+      "nd": 1.603,
+      "vd": 65.42,
+      "semiDiameter": 32.5
+    },
+    {
+      "radius": 386.2789,
+      "thickness": 0.1,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 32.5
+    },
+    {
+      "radius": 41.3841,
+      "thickness": 8.1,
+      "nd": 1.80411,
+      "vd": 46.55,
+      "semiDiameter": 30.0
+    },
+    {
+      "radius": 69.6421,
+      "thickness": 4.7,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 29.0
+    },
+    {
+      "radius": 108.1534,
+      "thickness": 2.4,
+      "nd": 1.71736,
+      "vd": 29.46,
+      "semiDiameter": 27.5
+    },
+    {
+      "radius": 28.1317,
+      "thickness": 17.7999,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 23.0
+    },
+    {
+      "radius": 46.3814,
+      "thickness": 4.4,
+      "nd": 1.80454,
+      "vd": 39.61,
+      "semiDiameter": 20.0
+    },
+    {
+      "radius": 238.4203,
+      "thickness": 2.4,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 19.5
+    },
+    {
+      "radius": -84.9337,
+      "thickness": 2.2,
+      "nd": 1.64831,
+      "vd": 33.75,
+      "semiDiameter": 16.5
+    },
+    {
+      "radius": 44.2102,
+      "thickness": 4.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 16.0
+    },
+    {
+      "stop": true,
+      "radius": 0.0,
+      "thickness": 3.4,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 15.207
+    },
+    {
+      "radius": -53.7011,
+      "thickness": 2.0,
+      "nd": 1.6727,
+      "vd": 32.17,
+      "semiDiameter": 16.5
+    },
+    {
+      "radius": 65.2634,
+      "thickness": 9.5,
+      "nd": 1.86994,
+      "vd": 39.82,
+      "semiDiameter": 18.0
+    },
+    {
+      "radius": -57.8447,
+      "thickness": 0.1,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 19.5
+    },
+    {
+      "radius": 93.4589,
+      "thickness": 3.5,
+      "nd": 1.78797,
+      "vd": 47.47,
+      "semiDiameter": 20.0
+    },
+    {
+      "radius": -213.8583,
+      "thickness": 1.2001,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 20.0
+    },
+    {
+      "radius": -326.6053,
+      "thickness": 2.0,
+      "nd": 1.7481,
+      "vd": 52.3,
+      "semiDiameter": 20.5
+    },
+    {
+      "radius": -245.1387,
+      "thickness": 38.1202,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 20.5
+    }
+  ],
+  "imageDistance": 38.1202,
+  "notes": "All 18 surfaces, infinity-focus variable gaps d6=17.7999 mm and d16=1.2001 mm, nd, vd, patent fNumber=1.43 (commercial nominal 1.4), and Bf=38.1202 mm are verbatim from US 5,640,277 Example 1. Semi-diameters were estimated from real marginal/chief rays and 77 mm filter geometry (100% on-axis f/1.43 throughput, 54.2% corner throughput at 14.3 deg, all element/air edge clearances >= 0.100 mm); bladeCurvature=0.7 estimated for Nikon's 9-blade rounded diaphragm. Close focus (beta=-0.1000) shifts G2 to d6=6.9908 mm, d16=12.0092 mm."
+}

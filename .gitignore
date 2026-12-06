@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.xcodeproj/
+.venv/
+__pycache__/
+.pytest_cache/
+Resources/Models/
+Tools/optics/out/
+Resources/PSF/
+App/Info.plist
+.DS_Store

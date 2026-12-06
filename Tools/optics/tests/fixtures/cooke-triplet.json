@@ -1,0 +1,65 @@
+{
+  "id": "cooke-triplet-50",
+  "name": "Cooke Triplet 50mm f/4.5",
+  "source": "Classic 50mm f/4.5 Cooke triplet (SK16 / F2 / SK16)",
+  "confidence": "high",
+  "patentFocalLength": 50.0,
+  "targetFocalLength": 50.0,
+  "fNumber": 4.5,
+  "apertureBlades": 6,
+  "bladeCurvature": 0.0,
+  "surfaces": [
+    {
+      "radius": 22.01359,
+      "thickness": 3.25896,
+      "nd": 1.62041,
+      "vd": 60.32,
+      "semiDiameter": 7.8
+    },
+    {
+      "radius": -435.76044,
+      "thickness": 6.00755,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 7.8
+    },
+    {
+      "radius": -22.21328,
+      "thickness": 0.99997,
+      "nd": 1.62004,
+      "vd": 36.37,
+      "semiDiameter": 5.2
+    },
+    {
+      "radius": 20.29192,
+      "thickness": 1.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 5.2
+    },
+    {
+      "radius": 0.0,
+      "thickness": 3.75041,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 5.0,
+      "stop": true
+    },
+    {
+      "radius": 79.6836,
+      "thickness": 2.95208,
+      "nd": 1.62041,
+      "vd": 60.32,
+      "semiDiameter": 7.2
+    },
+    {
+      "radius": -18.39533,
+      "thickness": 0.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 7.2
+    }
+  ],
+  "imageDistance": 42.4364,
+  "notes": "Textbook 50mm f/4.5 Cooke triplet with realistic element clear apertures producing full-frame corner cat's-eye vignetting."
+}

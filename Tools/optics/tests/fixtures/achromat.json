@@ -1,0 +1,44 @@
+{
+  "id": "achromat-100",
+  "name": "Fraunhofer Cemented Achromat 100mm f/8",
+  "source": "Synthetic cemented Fraunhofer doublet (N-BK7 1.5168/64.17 + F2 1.6200/36.37, F/C coinciding, SA-corrected at d-line)",
+  "confidence": "exact",
+  "patentFocalLength": 100.0,
+  "targetFocalLength": 100.0,
+  "fNumber": 8.0,
+  "apertureBlades": 6,
+  "bladeCurvature": 0.0,
+  "surfaces": [
+    {
+      "radius": 44.643404,
+      "thickness": 4.0,
+      "nd": 1.5168,
+      "vd": 64.17,
+      "semiDiameter": 14.0
+    },
+    {
+      "radius": -42.79944,
+      "thickness": 2.0,
+      "nd": 1.62,
+      "vd": 36.37,
+      "semiDiameter": 14.0
+    },
+    {
+      "radius": -780.084007,
+      "thickness": 1.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 14.0
+    },
+    {
+      "radius": 0.0,
+      "thickness": 0.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 12.0,
+      "stop": true
+    }
+  ],
+  "imageDistance": 94.8067,
+  "notes": "100 mm Fraunhofer cemented achromat designed so paraxial F (486.13 nm) and C (656.27 nm) foci coincide to <1e-5 mm and spherical aberration is corrected at lambda_d under Schott normal-line 3-term Cauchy dispersion."
+}

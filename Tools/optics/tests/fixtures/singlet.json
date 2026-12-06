@@ -1,0 +1,37 @@
+{
+  "id": "singlet-50",
+  "name": "Symmetric N-BK7 Singlet 50mm f/2.8",
+  "source": "Synthetic analytical thick-lens singlet (N-BK7)",
+  "confidence": "exact",
+  "patentFocalLength": 49.384176,
+  "targetFocalLength": 49.384176,
+  "fNumber": 2.8,
+  "apertureBlades": 6,
+  "bladeCurvature": 0.0,
+  "surfaces": [
+    {
+      "radius": 50.0,
+      "thickness": 6.0,
+      "nd": 1.5168,
+      "vd": 64.17,
+      "semiDiameter": 15.0
+    },
+    {
+      "radius": -50.0,
+      "thickness": 1.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 15.0
+    },
+    {
+      "radius": 0.0,
+      "thickness": 0.0,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 12.0,
+      "stop": true
+    }
+  ],
+  "imageDistance": 46.3651,
+  "notes": "Symmetric biconvex N-BK7 singlet with exact thick-lens lensmaker EFL = 49.384176 mm and 6 straight blades."
+}

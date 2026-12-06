@@ -1,0 +1,254 @@
+import CoreImage
+import Foundation
+import ImageIO
+import Metal
+import Photos
+
+enum PhotoExporterError: Error, LocalizedError {
+    case ciImageCreationFailed
+    case photoLibraryPermissionDenied
+    case saveFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .ciImageCreationFailed:
+            return "Failed to convert rendered Metal texture to Core Image."
+        case .photoLibraryPermissionDenied:
+            return "Photo Library add permission was denied."
+        case .saveFailed(let reason):
+            return "Failed to save photo: \(reason)."
+        }
+    }
+}
+
+enum PhotoExporter {
+    /// Exports a scene-linear extended Display P3 `MTLTexture` to a 10-bit Display P3 HEIC file
+    /// preserving source EXIF/GPS with orientation set to 1, and saves to Photos via
+    /// `PHAssetCreationRequest` (unless `skipPhotosSave` is true).
+    nonisolated(nonsending) static func exportHEIC10(
+        renderedTexture: any MTLTexture,
+        sourceProperties: ImagePropertiesBox,
+        metal: MetalContext,
+        skipPhotosSave: Bool = false
+    ) async throws -> (savedToPhotos: Bool, fileURL: URL?) {
+        let width = renderedTexture.width
+        let height = renderedTexture.height
+
+        // Apply gentle highlight rolloff into [0, 1] linear Display P3 before 10-bit HEIC encoding
+        let tonemapped = try metal.makeTexture2D(
+            width: width,
+            height: height,
+            pixelFormat: .rgba16Float,
+            usage: [.shaderRead, .shaderWrite],
+            storageMode: .private
+        )
+
+        guard let cb = metal.commandQueue.makeCommandBuffer(),
+              let enc = cb.makeComputeCommandEncoder()
+        else {
+            throw MetalContextError.commandQueueUnavailable
+        }
+
+        var params = ExportToneMapParams(width: UInt32(width), height: UInt32(height), applySRGBOETF: 0)
+        enc.setComputePipelineState(metal.exportToneMapP3PSO)
+        enc.setTexture(renderedTexture, index: 0)
+        enc.setTexture(tonemapped, index: 1)
+        enc.setBytes(&params, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
+        MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: width, height: height)
+        enc.endEncoding()
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            cb.addCompletedHandler { _ in cont.resume() }
+            cb.commit()
+        }
+        try MetalContext.checkCommandBuffer(cb, label: "PhotoExporter.exportHEIC10")
+
+        guard let rawCI = CIImage(
+            mtlTexture: tonemapped,
+            options: [.colorSpace: metal.extendedLinearP3]
+        ) else {
+            throw PhotoExporterError.ciImageCreationFailed
+        }
+
+        // Metal top-left origin -> upright Core Image orientation
+        let uprightCI = rawCI.oriented(.downMirrored)
+        let mergedProperties = buildExportProperties(
+            source: sourceProperties.properties,
+            width: width,
+            height: height
+        )
+        let finalCI = uprightCI.settingProperties(mergedProperties)
+
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Glasswork-\(UUID().uuidString).heic")
+
+        let qualityKey = CIImageRepresentationOption(
+            rawValue: kCGImageDestinationLossyCompressionQuality as String
+        )
+        try metal.ciContext.writeHEIF10Representation(
+            of: finalCI,
+            to: tempURL,
+            colorSpace: metal.displayP3,
+            options: [qualityKey: 0.92]
+        )
+
+        if skipPhotosSave {
+            return (false, tempURL)
+        }
+
+        defer {
+            try? FileManager.default.removeItem(at: tempURL)
+        }
+
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            throw PhotoExporterError.photoLibraryPermissionDenied
+        }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                let resourceOptions = PHAssetResourceCreationOptions()
+                resourceOptions.shouldMoveFile = false
+                request.addResource(with: .photo, fileURL: tempURL, options: resourceOptions)
+            }
+        } catch {
+            throw PhotoExporterError.saveFailed(error.localizedDescription)
+        }
+
+        return (true, nil)
+    }
+
+    #if DEBUG
+    /// Writes 8-bit sRGB tone-mapped `GW-render.png` and Turbo-colormapped `GW-depth.png`
+    /// into the app's Documents directory for simulator smoke verification.
+    static func writeDebugSmokePNGs(
+        renderedTexture: any MTLTexture,
+        depthTexture: any MTLTexture,
+        focusDistanceMeters: Float,
+        metal: MetalContext
+    ) throws -> (renderURL: URL, depthURL: URL) {
+        let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let renderURL = docsURL.appendingPathComponent("GW-render.png")
+        let depthURL = docsURL.appendingPathComponent("GW-depth.png")
+
+        let w = renderedTexture.width
+        let h = renderedTexture.height
+
+        // 1. Tone-map rendered linear P3 image into [0, 1] linear P3, then let CIContext convert to sRGB 8-bit PNG
+        let tonemapped = try metal.makeTexture2D(
+            width: w,
+            height: h,
+            pixelFormat: .rgba16Float,
+            usage: [.shaderRead, .shaderWrite],
+            storageMode: .private
+        )
+        // 2. Render Turbo depth colormap (already sRGB-encoded in [0, 1])
+        let turboTex = try metal.makeTexture2D(
+            width: depthTexture.width,
+            height: depthTexture.height,
+            pixelFormat: .rgba16Float,
+            usage: [.shaderRead, .shaderWrite],
+            storageMode: .private
+        )
+
+        guard let cb = metal.commandQueue.makeCommandBuffer(),
+              let enc = cb.makeComputeCommandEncoder()
+        else {
+            throw MetalContextError.commandQueueUnavailable
+        }
+
+        var tmParams = ExportToneMapParams(width: UInt32(w), height: UInt32(h), applySRGBOETF: 0)
+        enc.setComputePipelineState(metal.exportToneMapP3PSO)
+        enc.setTexture(renderedTexture, index: 0)
+        enc.setTexture(tonemapped, index: 1)
+        enc.setBytes(&tmParams, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
+        MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: w, height: h)
+
+        var turboParams = DepthTurboParams(
+            width: UInt32(depthTexture.width),
+            height: UInt32(depthTexture.height),
+            focusDistanceMeters: focusDistanceMeters
+        )
+        enc.setComputePipelineState(metal.depthRenderTurboPSO)
+        enc.setTexture(depthTexture, index: 0)
+        enc.setTexture(turboTex, index: 1)
+        enc.setBytes(&turboParams, length: MemoryLayout<DepthTurboParams>.stride, index: 0)
+        MetalContext.dispatch2D(
+            encoder: enc,
+            pipeline: metal.depthRenderTurboPSO,
+            width: depthTexture.width,
+            height: depthTexture.height
+        )
+
+        enc.endEncoding()
+        try MetalContext.commitAndWait(cb, label: "PhotoExporter.writeDebugSmokePNGs")
+
+        guard let renderCI = CIImage(
+            mtlTexture: tonemapped,
+            options: [.colorSpace: metal.extendedLinearP3]
+        )?.oriented(.downMirrored) else {
+            throw PhotoExporterError.ciImageCreationFailed
+        }
+        try metal.ciContext.writePNGRepresentation(
+            of: renderCI,
+            to: renderURL,
+            format: .RGBA8,
+            colorSpace: metal.sRGB,
+            options: [:]
+        )
+
+        guard let depthCI = CIImage(
+            mtlTexture: turboTex,
+            options: [.colorSpace: metal.sRGB]
+        )?.oriented(.downMirrored) else {
+            throw PhotoExporterError.ciImageCreationFailed
+        }
+        try metal.ciContext.writePNGRepresentation(
+            of: depthCI,
+            to: depthURL,
+            format: .RGBA8,
+            colorSpace: metal.sRGB,
+            options: [:]
+        )
+
+        return (renderURL, depthURL)
+    }
+    #endif
+
+    private static func buildExportProperties(
+        source: [CFString: Any],
+        width: Int,
+        height: Int
+    ) -> [String: Any] {
+        var props: [String: Any] = [:]
+        for (k, v) in source {
+            props[k as String] = v
+        }
+
+        // Preserve EXIF/GPS while setting orientation = 1 and matching rendered pixel dimensions
+        props[kCGImagePropertyOrientation as String] = 1
+        props[kCGImagePropertyPixelWidth as String] = width
+        props[kCGImagePropertyPixelHeight as String] = height
+
+        if var tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+            tiff[kCGImagePropertyTIFFOrientation as String] = 1
+            tiff[kCGImagePropertyTIFFSoftware as String] = "Glasswork"
+            props[kCGImagePropertyTIFFDictionary as String] = tiff
+        } else {
+            props[kCGImagePropertyTIFFDictionary as String] = [
+                kCGImagePropertyTIFFOrientation as String: 1,
+                kCGImagePropertyTIFFSoftware as String: "Glasswork",
+            ]
+        }
+
+        if var exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            exif[kCGImagePropertyExifPixelXDimension as String] = width
+            exif[kCGImagePropertyExifPixelYDimension as String] = height
+            props[kCGImagePropertyExifDictionary as String] = exif
+        }
+
+        // Remove stale embedded thumbnail/maker metadata keys that can conflict with new dimensions
+        props.removeValue(forKey: "ProfileName")
+        return props
+    }
+}

@@ -1,0 +1,114 @@
+{
+  "id": "planar-50",
+  "name": "Planar 50mm f/1.4",
+  "source": "Zeiss Planar T* 50/1.4 (C/Y), US 3,874,771 family; surface table from github.com/Amarthgul/ZemaxSims Zeiss/PlanarT50f1.4/Zeiss50f1.4.zmx; glasses nd/vd from US 3,874,771 Table 5 (match the Zemax catalog glasses)",
+  "confidence": "medium",
+  "patentFocalLength": 50.10433,
+  "targetFocalLength": 50.0,
+  "fNumber": 1.4,
+  "apertureBlades": 6,
+  "bladeCurvature": 0.0,
+  "notes": "Stop semi-diameter not given (sized by f-number). Semi-diameters from the Zemax file. patentFocalLength set from our paraxial EFL.",
+  "surfaces": [
+    {
+      "radius": 44.452,
+      "thickness": 5.09105,
+      "nd": 1.717,
+      "vd": 47.99,
+      "semiDiameter": 20.0
+    },
+    {
+      "radius": 288.6605,
+      "thickness": 0.05885,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 20.0
+    },
+    {
+      "radius": 21.8035,
+      "thickness": 4.85565,
+      "nd": 1.78831,
+      "vd": 47.37,
+      "semiDiameter": 17.0
+    },
+    {
+      "radius": 34.062,
+      "thickness": 1.5891,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 17.0
+    },
+    {
+      "radius": 47.086,
+      "thickness": 1.18695,
+      "nd": 1.68893,
+      "vd": 31.17,
+      "semiDiameter": 16.0
+    },
+    {
+      "radius": 15.324,
+      "thickness": 9.2727,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 13.0
+    },
+    {
+      "radius": 0.0,
+      "thickness": 6.477,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 0.0,
+      "stop": true
+    },
+    {
+      "radius": -17.3185,
+      "thickness": 1.477,
+      "nd": 1.7283,
+      "vd": 28.68,
+      "semiDiameter": 13.0
+    },
+    {
+      "radius": 374.0215,
+      "thickness": 5.1499,
+      "nd": 1.78831,
+      "vd": 47.37,
+      "semiDiameter": 15.0
+    },
+    {
+      "radius": -30.357,
+      "thickness": 0.28445,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 15.0
+    },
+    {
+      "radius": -87.426,
+      "thickness": 4.3848,
+      "nd": 1.78831,
+      "vd": 47.37,
+      "semiDiameter": 16.0
+    },
+    {
+      "radius": -28.25,
+      "thickness": 0.1275,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 16.0
+    },
+    {
+      "radius": 164.6795,
+      "thickness": 2.8349,
+      "nd": 1.744,
+      "vd": 44.77,
+      "semiDiameter": 17.0
+    },
+    {
+      "radius": -130.808,
+      "thickness": 34.969,
+      "nd": 1.0,
+      "vd": 0.0,
+      "semiDiameter": 17.0
+    }
+  ],
+  "imageDistance": 34.969
+}
