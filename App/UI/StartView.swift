@@ -1,9 +1,12 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct StartView: View {
     @Bindable var viewModel: EditorViewModel
     @State private var pickerItem: PhotosPickerItem?
+    @State private var isCapturePresented = false
+    @State private var pendingCapture: CapturedPhoto?
 
     var body: some View {
         ZStack {
@@ -33,23 +36,49 @@ struct StartView: View {
                 Spacer()
 
                 VStack(spacing: 14) {
-                    PhotosPicker(
-                        selection: $pickerItem,
-                        matching: .images,
-                        preferredItemEncoding: .current
-                    ) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "photo.on.rectangle.angled")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text("Choose Photo")
-                                .font(.system(size: 16, weight: .semibold))
+                    HStack(spacing: 12) {
+                        Button {
+                            pendingCapture = nil
+                            isCapturePresented = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text("Capture")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(Color.black)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(GlassworkTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
-                        .foregroundStyle(Color.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(GlassworkTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .buttonStyle(.plain)
+
+                        PhotosPicker(
+                            selection: $pickerItem,
+                            matching: .images,
+                            preferredItemEncoding: .current
+                        ) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "photo.on.rectangle.angled")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text("Choose Photo")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .foregroundStyle(GlassworkTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(GlassworkTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(GlassworkTheme.border, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                     .padding(.horizontal, 24)
 
                     Text("PRORAW DNG · HDR HEIC · DISPLAY P3")
@@ -80,6 +109,31 @@ struct StartView: View {
             Task {
                 await viewModel.loadPickedPhoto(newItem)
             }
+        }
+        .fullScreenCover(
+            isPresented: $isCapturePresented,
+            onDismiss: {
+                let captured = pendingCapture
+                pendingCapture = nil
+                if let captured {
+                    Task {
+                        await viewModel.loadCapturedPhoto(data: captured.data, type: captured.contentType)
+                    }
+                }
+            }
+        ) {
+            CaptureView(
+                editorViewModel: viewModel,
+                onClose: {
+                    pendingCapture = nil
+                    isCapturePresented = false
+                },
+                onCaptured: { data, type in
+                    guard isCapturePresented else { return }
+                    pendingCapture = CapturedPhoto(data: data, contentType: type)
+                    isCapturePresented = false
+                }
+            )
         }
     }
 }

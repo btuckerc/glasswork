@@ -1,0 +1,16 @@
+{
+  "dng": "SL_Typ_601__20160915_Lechtaler_001.DNG",
+  "dtype": "float16 little-endian",
+  "height": 200,
+  "jpeg": "SL_Typ_601__20160915_Lechtaler_001.jfr.jpg",
+  "jpegExtent": [
+    6000,
+    4000
+  ],
+  "sceneExtent": [
+    6000,
+    4000
+  ],
+  "space": "linear Display P3",
+  "width": 300
+}

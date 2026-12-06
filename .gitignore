@@ -8,6 +8,7 @@ __pycache__/
 .pytest_cache/
 Resources/Models/
 Tools/optics/out/
+Tools/color/out/
 Resources/PSF/
 App/Info.plist
 .DS_Store

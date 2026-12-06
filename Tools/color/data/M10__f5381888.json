@@ -1,0 +1,16 @@
+{
+  "dng": "M10__f5381888.dng",
+  "dtype": "float16 little-endian",
+  "height": 200,
+  "jpeg": "M10__f5381888.prev.jpg",
+  "jpegExtent": [
+    1440,
+    960
+  ],
+  "sceneExtent": [
+    5952,
+    3968
+  ],
+  "space": "linear Display P3",
+  "width": 300
+}

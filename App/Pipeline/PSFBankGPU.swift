@@ -81,7 +81,7 @@ final class PSFBankGPU {
     }
 
     var defaultLensOption: LensOption {
-        lensOptions.first(where: { !$0.isBypass }) ?? .bypass
+        LensOption.defaultOption(in: lensOptions)
     }
 
     private static func upload(

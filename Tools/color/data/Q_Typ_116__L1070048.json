@@ -1,0 +1,16 @@
+{
+  "dng": "Q_Typ_116__L1070048.DNG",
+  "dtype": "float16 little-endian",
+  "height": 200,
+  "jpeg": "Q_Typ_116__L1070048.jfr.jpg",
+  "jpegExtent": [
+    6000,
+    4000
+  ],
+  "sceneExtent": [
+    6000,
+    4000
+  ],
+  "space": "linear Display P3",
+  "width": 300
+}

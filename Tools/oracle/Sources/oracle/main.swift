@@ -2,6 +2,10 @@
 //   oracle depth  <mlmodelc> <image> <out.bin>            Depth Pro 2 on the Mac GPU -> Float32 inverse depth
 //   oracle render <image> <inv.bin> <psfdir> <lens> <stop> <focus_m> <equiv|real> <out.png>
 //   oracle diff   <a.png> <b.png> <maxMeanAbs>             mean |a-b| (8-bit, b resized to a); exit 1 if above
+//   oracle colorpair <raw.dng> <camera.jpg> <out-prefix> <width>
+//        Leica-style colour fitting data: the DNG decoded scene-linear (CIRAWFilter, boost 0, no local tone
+//        map, DNG matrices + as-shot WB) and the camera's own JPEG, both resized to <width> and written as
+//        little-endian Float32 linear Display P3 RGB (<prefix>.scene.f32, <prefix>.camera.f32) + <prefix>.json.
 // The iOS simulator's Core ML returns zeros for Depth Pro 2, so depth comes from the Mac.
 import CoreImage
 import CoreML
@@ -15,7 +19,8 @@ let W = 1024, H = 768
 func fail(_ message: String) -> Never { FileHandle.standardError.write(Data((message + "\n").utf8)); exit(2) }
 
 func pixels(_ url: String, width: Int, height: Int, space: CFString) -> [Float] {
-    guard let image = CIImage(contentsOf: URL(filePath: url)) else { fail("cannot read \(url)") }
+    // Apply EXIF orientation so depth matches the upright image the app processes.
+    guard let image = CIImage(contentsOf: URL(filePath: url), options: [.applyOrientationProperty: true]) else { fail("cannot read \(url)") }
     let scale = max(CGFloat(width) / image.extent.width, CGFloat(height) / image.extent.height)
     let scaled = image.transformed(by: .init(scaleX: scale, y: scale))
     let ox = (scaled.extent.width - CGFloat(width)) / 2, oy = (scaled.extent.height - CGFloat(height)) / 2
@@ -70,6 +75,36 @@ case "diff" where args.count == 5:
     let limit = Double(args[4])!
     print(String(format: "mean |gpu - reference| = %.2f / 255 (limit %.2f)", mean, limit))
     exit(mean <= limit ? 0 : 1)
+case "colorpair" where args.count == 6:
+    let width = Int(args[5])!
+    guard let raw = CIRAWFilter(imageURL: URL(filePath: args[2])) else { fail("cannot open DNG \(args[2])") }
+    raw.boostAmount = 0
+    raw.localToneMapAmount = 0
+    raw.isGamutMappingEnabled = false
+    raw.extendedDynamicRangeAmount = 1
+    guard let scene = raw.outputImage else { fail("DNG decode failed") }
+    guard let jpeg = CIImage(contentsOf: URL(filePath: args[3]), options: [.applyOrientationProperty: true]) else { fail("cannot read JPEG") }
+    let height = Int((Double(width) * jpeg.extent.height / jpeg.extent.width).rounded())
+    let space = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
+    func render(_ image: CIImage) -> [Float] {
+        // Fit inside width x height (same aspect as the JPEG), centred.
+        let s = min(CGFloat(width) / image.extent.width, CGFloat(height) / image.extent.height)
+        let t = image.transformed(by: .init(translationX: -image.extent.minX, y: -image.extent.minY)).transformed(by: .init(scaleX: s, y: s))
+        let ox = (t.extent.width - CGFloat(width)) / 2, oy = (t.extent.height - CGFloat(height)) / 2
+        var px = [Float](repeating: 0, count: width * height * 4)
+        ctx.render(t, toBitmap: &px, rowBytes: width * 16, bounds: CGRect(x: ox, y: oy, width: CGFloat(width), height: CGFloat(height)), format: .RGBAf, colorSpace: space)
+        var rgb = [Float](); rgb.reserveCapacity(width * height * 3)
+        for i in 0..<(width * height) { rgb += [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]] }
+        return rgb
+    }
+    let s = render(scene), c = render(jpeg)
+    try s.withUnsafeBytes { try Data($0).write(to: URL(filePath: args[4] + ".scene.f32")) }
+    try c.withUnsafeBytes { try Data($0).write(to: URL(filePath: args[4] + ".camera.f32")) }
+    let meta: [String: Any] = ["width": width, "height": height, "dng": URL(filePath: args[2]).lastPathComponent,
+                               "jpeg": URL(filePath: args[3]).lastPathComponent, "space": "linear Display P3",
+                               "sceneExtent": [scene.extent.width, scene.extent.height], "jpegExtent": [jpeg.extent.width, jpeg.extent.height]]
+    try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys]).write(to: URL(filePath: args[4] + ".json"))
+    print("colorpair \(width)x\(height) scene \(Int(scene.extent.width))x\(Int(scene.extent.height)) jpeg \(Int(jpeg.extent.width))x\(Int(jpeg.extent.height))")
 default:
-    fail("usage: oracle depth <mlmodelc> <image> <out.bin> | render <image> <inv.bin> <psfdir> <lens> <stop> <focus_m> <equiv|real> <out.png> | diff <a.png> <b.png> <max>")
+    fail("usage: oracle depth <mlmodelc> <image> <out.bin> | render <image> <inv.bin> <psfdir> <lens> <stop> <focus_m> <equiv|real> <out.png> | diff <a.png> <b.png> <max> | colorpair <raw.dng> <camera.jpg> <out-prefix> <width>")
 }

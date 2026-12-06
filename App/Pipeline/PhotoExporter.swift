@@ -22,48 +22,57 @@ enum PhotoExporterError: Error, LocalizedError {
 }
 
 enum PhotoExporter {
-    /// Exports a scene-linear extended Display P3 `MTLTexture` to a 10-bit Display P3 HEIC file
-    /// preserving source EXIF/GPS with orientation set to 1, and saves to Photos via
-    /// `PHAssetCreationRequest` (unless `skipPhotosSave` is true).
+    /// Exports a Display P3 `MTLTexture` to a 10-bit Display P3 HEIC file preserving source EXIF/GPS
+    /// with orientation set to 1, and saves to Photos via `PHAssetCreationRequest` (unless
+    /// `skipPhotosSave` is true). When `skipToneMap` is true, a non-native colour profile's tone curve
+    /// already produced SDR display-linear Display P3 `[0, 1]` (`renderedInput == false`) so export skips
+    /// highlight rolloff; native and rendered inputs (`renderedInput == true`) keep `export_tonemap_p3`.
     nonisolated(nonsending) static func exportHEIC10(
         renderedTexture: any MTLTexture,
         sourceProperties: ImagePropertiesBox,
         metal: MetalContext,
+        skipToneMap: Bool = false,
         skipPhotosSave: Bool = false
     ) async throws -> (savedToPhotos: Bool, fileURL: URL?) {
         let width = renderedTexture.width
         let height = renderedTexture.height
 
-        // Apply gentle highlight rolloff into [0, 1] linear Display P3 before 10-bit HEIC encoding
-        let tonemapped = try metal.makeTexture2D(
-            width: width,
-            height: height,
-            pixelFormat: .rgba16Float,
-            usage: [.shaderRead, .shaderWrite],
-            storageMode: .private
-        )
+        let exportInputTexture: any MTLTexture
+        if skipToneMap {
+            exportInputTexture = renderedTexture
+        } else {
+            // Apply gentle highlight rolloff into [0, 1] linear Display P3 before 10-bit HEIC encoding
+            let tonemapped = try metal.makeTexture2D(
+                width: width,
+                height: height,
+                pixelFormat: .rgba16Float,
+                usage: [.shaderRead, .shaderWrite],
+                storageMode: .private
+            )
 
-        guard let cb = metal.commandQueue.makeCommandBuffer(),
-              let enc = cb.makeComputeCommandEncoder()
-        else {
-            throw MetalContextError.commandQueueUnavailable
-        }
+            guard let cb = metal.commandQueue.makeCommandBuffer(),
+                  let enc = cb.makeComputeCommandEncoder()
+            else {
+                throw MetalContextError.commandQueueUnavailable
+            }
 
-        var params = ExportToneMapParams(width: UInt32(width), height: UInt32(height), applySRGBOETF: 0)
-        enc.setComputePipelineState(metal.exportToneMapP3PSO)
-        enc.setTexture(renderedTexture, index: 0)
-        enc.setTexture(tonemapped, index: 1)
-        enc.setBytes(&params, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
-        MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: width, height: height)
-        enc.endEncoding()
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            cb.addCompletedHandler { _ in cont.resume() }
-            cb.commit()
+            var params = ExportToneMapParams(width: UInt32(width), height: UInt32(height), applySRGBOETF: 0)
+            enc.setComputePipelineState(metal.exportToneMapP3PSO)
+            enc.setTexture(renderedTexture, index: 0)
+            enc.setTexture(tonemapped, index: 1)
+            enc.setBytes(&params, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
+            MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: width, height: height)
+            enc.endEncoding()
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                cb.addCompletedHandler { _ in cont.resume() }
+                cb.commit()
+            }
+            try MetalContext.checkCommandBuffer(cb, label: "PhotoExporter.exportHEIC10")
+            exportInputTexture = tonemapped
         }
-        try MetalContext.checkCommandBuffer(cb, label: "PhotoExporter.exportHEIC10")
 
         guard let rawCI = CIImage(
-            mtlTexture: tonemapped,
+            mtlTexture: exportInputTexture,
             options: [.colorSpace: metal.extendedLinearP3]
         ) else {
             throw PhotoExporterError.ciImageCreationFailed
@@ -119,13 +128,14 @@ enum PhotoExporter {
     }
 
     #if DEBUG
-    /// Writes 8-bit sRGB tone-mapped `GW-render.png` and Turbo-colormapped `GW-depth.png`
+    /// Writes 8-bit sRGB `GW-render.png` and Turbo-colormapped `GW-depth.png`
     /// into the app's Documents directory for simulator smoke verification.
     static func writeDebugSmokePNGs(
         renderedTexture: any MTLTexture,
         depthTexture: any MTLTexture,
         focusDistanceMeters: Float,
-        metal: MetalContext
+        metal: MetalContext,
+        skipToneMap: Bool = false
     ) throws -> (renderURL: URL, depthURL: URL) {
         let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let renderURL = docsURL.appendingPathComponent("GW-render.png")
@@ -134,14 +144,23 @@ enum PhotoExporter {
         let w = renderedTexture.width
         let h = renderedTexture.height
 
-        // 1. Tone-map rendered linear P3 image into [0, 1] linear P3, then let CIContext convert to sRGB 8-bit PNG
-        let tonemapped = try metal.makeTexture2D(
-            width: w,
-            height: h,
-            pixelFormat: .rgba16Float,
-            usage: [.shaderRead, .shaderWrite],
-            storageMode: .private
-        )
+        // 1. Optional tone-map for native and rendered inputs; non-native RAW renders already ran the profile tone curve into [0, 1]
+        let renderInputTexture: any MTLTexture
+        let tonemapped: (any MTLTexture)?
+        if skipToneMap {
+            tonemapped = nil
+            renderInputTexture = renderedTexture
+        } else {
+            let tm = try metal.makeTexture2D(
+                width: w,
+                height: h,
+                pixelFormat: .rgba16Float,
+                usage: [.shaderRead, .shaderWrite],
+                storageMode: .private
+            )
+            tonemapped = tm
+            renderInputTexture = tm
+        }
         // 2. Render Turbo depth colormap (already sRGB-encoded in [0, 1])
         let turboTex = try metal.makeTexture2D(
             width: depthTexture.width,
@@ -157,12 +176,14 @@ enum PhotoExporter {
             throw MetalContextError.commandQueueUnavailable
         }
 
-        var tmParams = ExportToneMapParams(width: UInt32(w), height: UInt32(h), applySRGBOETF: 0)
-        enc.setComputePipelineState(metal.exportToneMapP3PSO)
-        enc.setTexture(renderedTexture, index: 0)
-        enc.setTexture(tonemapped, index: 1)
-        enc.setBytes(&tmParams, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
-        MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: w, height: h)
+        if let tonemapped {
+            var tmParams = ExportToneMapParams(width: UInt32(w), height: UInt32(h), applySRGBOETF: 0)
+            enc.setComputePipelineState(metal.exportToneMapP3PSO)
+            enc.setTexture(renderedTexture, index: 0)
+            enc.setTexture(tonemapped, index: 1)
+            enc.setBytes(&tmParams, length: MemoryLayout<ExportToneMapParams>.stride, index: 0)
+            MetalContext.dispatch2D(encoder: enc, pipeline: metal.exportToneMapP3PSO, width: w, height: h)
+        }
 
         var turboParams = DepthTurboParams(
             width: UInt32(depthTexture.width),
@@ -184,7 +205,7 @@ enum PhotoExporter {
         try MetalContext.commitAndWait(cb, label: "PhotoExporter.writeDebugSmokePNGs")
 
         guard let renderCI = CIImage(
-            mtlTexture: tonemapped,
+            mtlTexture: renderInputTexture,
             options: [.colorSpace: metal.extendedLinearP3]
         )?.oriented(.downMirrored) else {
             throw PhotoExporterError.ciImageCreationFailed

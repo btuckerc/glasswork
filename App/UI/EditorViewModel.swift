@@ -10,9 +10,10 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class EditorViewModel {
-    // Engine & lens catalog
+    // Engine & catalogs
     private var engine: GlassworkEngine?
     var availableLenses: [LensOption] = [.bypass]
+    var availableColorProfiles: [ColorProfileOption] = [.native]
 
     // Session state
     var isEditorPresented: Bool = false
@@ -50,6 +51,7 @@ final class EditorViewModel {
     var metadata: PhotoMetadata?
     var originalTexture: TextureBox?
     var renderedTexture: TextureBox?
+    var renderedIsDisplayLinear: Bool = false
     var depthTexture: TextureBox?
 
     // Telemetry
@@ -60,6 +62,7 @@ final class EditorViewModel {
     var selectedLensID: String = LensOption.bypassID
     var selectedStop: Float = 1.4
     var selectedMapping: DistanceMapping = .equivalentMagnification
+    var selectedColorProfileID: String = ColorProfileOption.defaultID
     var focusPoint: CGPoint = CGPoint(x: 0.5, y: 0.5)
     var focusDistanceMeters: Float = 2.0
     var isComparingOriginal: Bool = false
@@ -70,9 +73,19 @@ final class EditorViewModel {
     private(set) var hasPendingRender: Bool = false
     private var focusSampleTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
+    private var clearSessionTask: Task<Void, Never>?
 
     var selectedLens: LensOption {
         availableLenses.first(where: { $0.id == selectedLensID }) ?? .bypass
+    }
+
+    var selectedColorProfile: ColorProfileOption {
+        availableColorProfiles.first(where: { $0.id == selectedColorProfileID }) ?? .native
+    }
+
+    var editorSubtitle: String {
+        let base = metadata?.sourceKind.editorSubtitle ?? "LENS EMULATION"
+        return "\(base) · \(selectedColorProfile.chipLabel)"
     }
 
     var displayedTexture: TextureBox? {
@@ -80,6 +93,10 @@ final class EditorViewModel {
             return originalTexture
         }
         return renderedTexture ?? originalTexture
+    }
+
+    var displayedTextureIsDisplayLinear: Bool {
+        !isComparingOriginal && renderedTexture != nil && renderedIsDisplayLinear
     }
 
     var formattedFocusDistance: String {
@@ -105,10 +122,14 @@ final class EditorViewModel {
             let eng = try GlassworkEngine()
             self.engine = eng
             let lenses = await eng.availableLenses()
-            let def = await eng.defaultLens()
+            let defLens = await eng.defaultLens()
+            let colors = await eng.availableColorProfiles()
+            let defColor = await eng.defaultColorProfile()
             self.availableLenses = lenses
-            self.selectedLensID = def.id
-            self.selectedStop = def.stops.first ?? 1.4
+            self.selectedLensID = defLens.id
+            self.selectedStop = defLens.stops.first ?? 1.4
+            self.availableColorProfiles = colors
+            self.selectedColorProfileID = defColor.id
         } catch {
             self.errorMessage = error.localizedDescription
         }
@@ -136,6 +157,23 @@ final class EditorViewModel {
         }
     }
 
+    func loadCapturedPhoto(data: Data, type: UTType?) async {
+        await bootstrap()
+        isLoadingPhoto = true
+        errorMessage = nil
+        displayFailed = false
+        previewRenderFailed = false
+        isEditorPresented = true
+
+        do {
+            try await loadPhotoData(data, typeHint: type, initialFocus: CGPoint(x: 0.5, y: 0.5))
+            await renderPreviewNow()
+        } catch {
+            errorMessage = error.localizedDescription
+            isLoadingPhoto = false
+        }
+    }
+
     func cancelEditor() {
         activeRenderTask?.cancel()
         activeRenderTask = nil
@@ -151,13 +189,30 @@ final class EditorViewModel {
         metadata = nil
         originalTexture = nil
         renderedTexture = nil
+        renderedIsDisplayLinear = false
         depthTexture = nil
         errorMessage = nil
         displayFailed = false
         previewRenderFailed = false
 
         if let engine {
-            Task { await engine.clearSession() }
+            let previousCleanup = clearSessionTask
+            clearSessionTask = Task {
+                await previousCleanup?.value
+                await engine.clearSession()
+            }
+        }
+    }
+
+    /// Waits for any pending editor cleanup and ensures preview scratch and Depth Pro 2 model
+    /// memory are released before the camera capture session starts.
+    func releaseEditorResourcesBeforeCapture() async {
+        if let pendingCleanup = clearSessionTask {
+            await pendingCleanup.value
+            clearSessionTask = nil
+        }
+        if let engine {
+            await engine.clearSession()
         }
     }
 
@@ -170,6 +225,11 @@ final class EditorViewModel {
             throw MetalContextError.metalUnavailable
         }
 
+        if let pendingCleanup = clearSessionTask {
+            await pendingCleanup.value
+            clearSessionTask = nil
+        }
+
         let output = try await engine.loadAndEstimateDepth(
             data: data,
             typeHint: typeHint,
@@ -179,6 +239,7 @@ final class EditorViewModel {
         self.metadata = output.metadata
         self.originalTexture = output.previewOriginal
         self.renderedTexture = output.previewOriginal
+        self.renderedIsDisplayLinear = false
         self.depthTexture = output.previewDepth
         self.depthMilliseconds = output.depthMilliseconds
         self.focusPoint = initialFocus
@@ -212,6 +273,12 @@ final class EditorViewModel {
         schedulePreviewRender()
     }
 
+    func selectColorProfile(_ profile: ColorProfileOption) {
+        guard selectedColorProfileID != profile.id else { return }
+        selectedColorProfileID = profile.id
+        schedulePreviewRender()
+    }
+
     func updateFocus(normalizedPoint: CGPoint) {
         guard !isExporting else { return }
         let clamped = CGPoint(
@@ -234,10 +301,12 @@ final class EditorViewModel {
     }
 
     func resetControls() {
-        let def = availableLenses.first(where: { !$0.isBypass }) ?? .bypass
-        selectedLensID = def.id
-        selectedStop = def.stops.first ?? 1.4
+        let defLens = LensOption.defaultOption(in: availableLenses)
+        let defColor = ColorProfileOption.defaultOption(in: availableColorProfiles)
+        selectedLensID = defLens.id
+        selectedStop = defLens.stops.first ?? 1.4
         selectedMapping = .equivalentMagnification
+        selectedColorProfileID = defColor.id
         showDepthView = false
         isComparingOriginal = false
         updateFocus(normalizedPoint: CGPoint(x: 0.5, y: 0.5))
@@ -276,6 +345,7 @@ final class EditorViewModel {
             // A render that finishes after a newer one must not replace it.
             guard generation > completedPreviewGeneration else { return }
             self.renderedTexture = out.renderedTexture
+            self.renderedIsDisplayLinear = out.isDisplayLinear
             self.renderMilliseconds = out.renderMilliseconds
             self.completedPreviewGeneration = generation
             self.previewedSettings = settings
@@ -349,7 +419,8 @@ final class EditorViewModel {
             lensID: selectedLensID,
             stop: selectedStop,
             focusDistanceMeters: focusDistanceMeters,
-            mapping: selectedMapping
+            mapping: selectedMapping,
+            colorProfileID: selectedColorProfileID
         )
     }
 
@@ -371,18 +442,74 @@ final class EditorViewModel {
     #if DEBUG
     func runSmokeHook(_ config: SmokeHookConfig) async {
         await bootstrap()
+
+        if config.runColorSelfTest {
+            guard let engine else {
+                print("GW error=\(errorMessage ?? "GlassworkEngine unavailable")")
+                fflush(stdout)
+                exit(1)
+            }
+            do {
+                let results = try await engine.runColorSelfTest()
+                var allPassed = !results.isEmpty
+                for result in results {
+                    let renderedFlag = result.renderedInput ? 1 : 0
+                    print(
+                        String(
+                            format: "GW colortest profile=%@ rendered=%d maxAbs=%.6f maxRel=%.6f",
+                            result.profileID,
+                            renderedFlag,
+                            result.maxAbs,
+                            result.maxNormalizedError
+                        )
+                    )
+                    if !result.maxAbs.isFinite
+                        || !result.maxNormalizedError.isFinite
+                        || result.maxNormalizedError >= 2e-3
+                    {
+                        allPassed = false
+                    }
+                }
+                if allPassed {
+                    print("GW colortest ok")
+                    fflush(stdout)
+                    exit(0)
+                } else {
+                    print("GW error=colortest failed (maxRel >= 2e-3)")
+                    fflush(stdout)
+                    exit(1)
+                }
+            } catch {
+                print("GW error=\(error.localizedDescription)")
+                fflush(stdout)
+                exit(1)
+            }
+        }
+
+        guard let fixturePath = config.fixturePath else { return }
+
         isEditorPresented = true
         isLoadingPhoto = true
         errorMessage = nil
 
         do {
-            let url = URL(fileURLWithPath: config.fixturePath)
+            let url = URL(fileURLWithPath: fixturePath)
             let data = try Data(contentsOf: url)
             let extType = UTType(filenameExtension: url.pathExtension)
             let focus = config.focusPoint ?? CGPoint(x: 0.5, y: 0.5)
 
             if let mapping = config.mapping {
                 selectedMapping = mapping
+            }
+
+            if let requestedColor = config.colorProfileID {
+                guard let match = availableColorProfiles.first(where: { $0.id == requestedColor }) else {
+                    throw ColorProfileBankError.unknownProfile(requestedColor)
+                }
+                selectedColorProfileID = match.id
+            } else {
+                // Default to native in smoke runs so optics-only oracle comparisons stay isolated.
+                selectedColorProfileID = ColorProfileOption.nativeID
             }
 
             if let requestedLens = config.lensID {
@@ -408,12 +535,13 @@ final class EditorViewModel {
                 : "inf"
             print(
                 String(
-                    format: "GW depth_ms=%.1f render_ms=%.1f focus_m=%@ lens=%@ stop=%.1f",
+                    format: "GW depth_ms=%.1f render_ms=%.1f focus_m=%@ lens=%@ stop=%.1f color=%@",
                     depthMilliseconds,
                     renderMilliseconds,
                     focusFormatted,
                     selectedLensID,
-                    selectedStop
+                    selectedStop,
+                    selectedColorProfileID
                 )
             )
 

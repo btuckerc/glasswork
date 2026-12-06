@@ -2,8 +2,9 @@
 swift = "6.4.0"
 
 [tasks.check]
-description = "Everything that runs on Linux: GlassworkCore tests and the optics tool tests"
+description = "Everything that runs on Linux: GlassworkCore tests, optics tool tests, and color tool tests"
 run = [
   "swift test --package-path Packages/GlassworkKit",
   "cd Tools/optics && uv run --offline pytest -q",
+  "cd Tools/color && uv run --offline pytest -q",
 ]

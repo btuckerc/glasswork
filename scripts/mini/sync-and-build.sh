@@ -18,7 +18,7 @@ grep -q '"version": 2' "$ROOT/Resources/PSF/manifest.json" || { echo "Resources/
 "$(dirname "$0")/sync.sh"
 HOST=${MINI:-mini}
 
-ssh "$HOST" MODE="$MODE" ASC_KEY_ID="${ASC_KEY_ID:-}" ASC_ISSUER_ID="${ASC_ISSUER_ID:-}" zsh -l <<'EOF'
+ssh "$HOST" MODE="$MODE" ASC_KEY_ID="${ASC_KEY_ID:-}" ASC_ISSUER_ID="${ASC_ISSUER_ID:-}" GLASSWORK_TESTERS="$(printf '%q' "${GLASSWORK_TESTERS:-}")" zsh -l <<'EOF'
 set -euo pipefail
 cd ~/src/glasswork
 SIGNING_DIR=${SIGNING_DIR:-$HOME/.herdwick-signing}
@@ -37,6 +37,11 @@ if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
   source "$SIGNING_DIR/asc.env"
 fi
 export ASC_KEY_ID ASC_ISSUER_ID
+if [ -n "${GLASSWORK_TESTERS:-}" ]; then
+  export GLASSWORK_TESTERS
+else
+  unset GLASSWORK_TESTERS
+fi
 node scripts/mini/asc-ready.mjs
 AUTH=(-authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
       -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8")

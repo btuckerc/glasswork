@@ -34,6 +34,9 @@ targets:
       - path: Resources/PSF
         type: folder
         optional: true
+      - path: Resources/Color
+        type: folder
+        optional: true
     dependencies:
       - package: GlassworkKit
         product: GlassworkCore
@@ -44,6 +47,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: "Glasswork uses the camera to take photos you can re-render with a full-frame lens."
         NSPhotoLibraryAddUsageDescription: "Glasswork saves lens-emulated photos to your library."
         UILaunchScreen: {}
         UIRequiresFullScreen: true

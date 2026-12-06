@@ -19,7 +19,10 @@ let package = Package(
         ),
         .testTarget(
             name: "GlassworkCoreTests",
-            dependencies: ["GlassworkCore"]
+            dependencies: ["GlassworkCore"],
+            resources: [
+                .copy("Fixtures"),
+            ]
         ),
     ]
 )

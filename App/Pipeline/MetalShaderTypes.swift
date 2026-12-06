@@ -163,7 +163,7 @@ struct DisplayUniforms {
     var mode: UInt32               // 0 = rendered/original EDR, 1 = depth turbo
     var edrHeadroom: Float
     var focusDistanceMeters: Float
-    var pad0: Float = 0
+    var skipToneMap: UInt32 = 0    // 0 = apply softRollOffEDR (native/original/renderedInput), 1 = profile tone curve already produced [0, 1]
 }
 
 struct ExportToneMapParams {
@@ -178,4 +178,20 @@ struct DepthTurboParams {
     var height: UInt32
     var focusDistanceMeters: Float
     var pad0: Float = 0
+}
+
+struct ColorProfileParams {
+    var width: UInt32
+    var height: UInt32
+    var exposure: Float
+    var chromaStrength: Float
+    var hasMono: UInt32
+    var hasTone: UInt32
+    var toneMode: UInt32
+    var renderedInput: UInt32
+    var toneKnotCount: UInt32
+    var hueNodes: UInt32
+    var bandCount: UInt32
+    var pad0: UInt32 = 0
+    var monoWeights: SIMD4<Float>
 }

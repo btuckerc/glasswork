@@ -7,7 +7,7 @@ struct DisplayUniforms {
     uint mode; // 0 = EDR linear P3 image, 1 = Turbo depth visualization
     float edrHeadroom;
     float focusDistanceMeters;
-    float pad0;
+    uint skipToneMap; // 0 = apply softRollOffEDR (native, original, or renderedInput), 1 = profile tone curve already produced display-linear [0, 1]
 };
 
 struct DisplayVertexOut {
@@ -101,6 +101,9 @@ fragment float4 display_fragment(
     }
 
     float3 linearP3 = imageTex.sample(linearClamp, imgUV).rgb;
+    if (uniforms.skipToneMap != 0u) {
+        return float4(clamp(linearP3, float3(0.0f), float3(1.0f)), 1.0f);
+    }
     float3 rolled = softRollOffEDR(linearP3, uniforms.edrHeadroom);
     return float4(rolled, 1.0f);
 }

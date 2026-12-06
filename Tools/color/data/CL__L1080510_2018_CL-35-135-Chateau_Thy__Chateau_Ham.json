@@ -1,0 +1,16 @@
+{
+  "dng": "CL__L1080510_2018_CL-35-135-Chateau_Thy__Chateau_Ham.DNG",
+  "dtype": "float16 little-endian",
+  "height": 200,
+  "jpeg": "CL__L1080510_2018_CL-35-135-Chateau_Thy__Chateau_Ham.jfr.jpg",
+  "jpegExtent": [
+    6000,
+    4000
+  ],
+  "sceneExtent": [
+    6000,
+    4000
+  ],
+  "space": "linear Display P3",
+  "width": 300
+}

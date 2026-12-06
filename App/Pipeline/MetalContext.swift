@@ -68,6 +68,7 @@ final class MetalContext {
     let bokehCompositeZeroLayerPSO: any MTLComputePipelineState
     let exportToneMapP3PSO: any MTLComputePipelineState
     let depthRenderTurboPSO: any MTLComputePipelineState
+    let colorProfileApplyPSO: any MTLComputePipelineState
 
     init(device: (any MTLDevice)? = nil) throws {
         guard let mtlDevice = device ?? MTLCreateSystemDefaultDevice() else {
@@ -132,6 +133,7 @@ final class MetalContext {
         self.bokehCompositeZeroLayerPSO = try makeCompute("bokeh_composite_zero_layer")
         self.exportToneMapP3PSO = try makeCompute("export_tonemap_p3")
         self.depthRenderTurboPSO = try makeCompute("depth_render_turbo")
+        self.colorProfileApplyPSO = try makeCompute("color_profile_apply")
     }
 
     func makeTexture2D(

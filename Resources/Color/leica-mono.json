@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "id": "leica-mono",
+  "name": "Leica-style Mono",
+  "kind": "parametric",
+  "exposure": 1.972766,
+  "tone": {
+    "mode": "perChannel",
+    "log2X": [
+      -12.0,
+      -9.5,
+      -7.5,
+      -6.0,
+      -4.75,
+      -3.75,
+      -2.75,
+      -1.75,
+      -1.0,
+      -0.25,
+      0.5,
+      1.25,
+      2.25,
+      3.5,
+      5.25
+    ],
+    "y": [
+      0.0,
+      4.1e-05,
+      0.000557,
+      0.004111,
+      0.010012,
+      0.040605,
+      0.128318,
+      0.312986,
+      0.501653,
+      0.71283,
+      0.871995,
+      0.938923,
+      0.979328,
+      0.995253,
+      1.0
+    ]
+  },
+  "chroma": null,
+  "mono": {
+    "weights": [
+      0.3,
+      0.59,
+      0.11
+    ]
+  },
+  "fit": null,
+  "source": "Parametric monochrome: RGB weights (0.30, 0.59, 0.11) + leica-standard tone curve steepened via perceptual S-curve v=y^(1/2.2), S_1.25(v), y_mono=S_1.25(v)^2.2."
+}

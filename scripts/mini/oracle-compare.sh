@@ -24,7 +24,7 @@ xcrun simctl install $UD ~/src/glasswork/build/DerivedData/Build/Products/Debug-
 LOG=$OUT/launch.log; : > $LOG
 xcrun simctl launch --console-pty --terminate-running-process $UD dev.btuckerc.glasswork \
   -GWFixture $F/example.jpg -GWInvDepth $F/example-invdepth.bin -GWLens $LENS -GWStop $STOP \
-  -GWMapping $MAPPING -GWFocusMeters $FOCUS > $LOG 2>&1 &
+  -GWMapping $MAPPING -GWFocusMeters $FOCUS -GWColor native > $LOG 2>&1 &
 until grep -aq "GW depth_png\|GW error" $LOG; do sleep 2; done
 grep -a "GW error" $LOG && exit 1
 grep -a "GW depth_ms" $LOG

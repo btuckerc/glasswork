@@ -1,0 +1,16 @@
+{
+  "dng": "Q2__L1000750.DNG",
+  "dtype": "float16 little-endian",
+  "height": 200,
+  "jpeg": "Q2__L1000750.jfr.jpg",
+  "jpegExtent": [
+    8368,
+    5584
+  ],
+  "sceneExtent": [
+    8368,
+    5584
+  ],
+  "space": "linear Display P3",
+  "width": 300
+}

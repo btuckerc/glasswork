@@ -22,6 +22,7 @@ enum GlassworkEngineError: Error, LocalizedError {
 actor GlassworkEngine {
     private let metal: MetalContext
     private let psfBank: PSFBankGPU
+    private let colorBank: ColorProfileBankGPU
     private let depthEstimator: DepthEstimator
     private let upsampler: GuidedFilterUpsampler
     private let renderer: BokehRenderer
@@ -29,11 +30,13 @@ actor GlassworkEngine {
     private var activePhoto: LoadedPhoto?
     private var activeDepth: GuidedDepthResult?
     private var lastPreviewRendered: (any MTLTexture)?
+    private var lastPreviewIsDisplayLinear: Bool = false
 
     init() throws {
         let metal = try MetalContext()
         self.metal = metal
         self.psfBank = try PSFBankGPU(metal: metal)
+        self.colorBank = try ColorProfileBankGPU(metal: metal)
         self.depthEstimator = try DepthEstimator(metal: metal)
         self.upsampler = GuidedFilterUpsampler(metal: metal)
         self.renderer = BokehRenderer(metal: metal)
@@ -47,10 +50,21 @@ actor GlassworkEngine {
         psfBank.defaultLensOption
     }
 
+    func availableColorProfiles() -> [ColorProfileOption] {
+        colorBank.colorOptions
+    }
+
+    func defaultColorProfile() -> ColorProfileOption {
+        colorBank.defaultColorOption
+    }
+
     func clearSession() {
         activePhoto = nil
         activeDepth = nil
         lastPreviewRendered = nil
+        lastPreviewIsDisplayLinear = false
+        renderer.releaseScratchResources()
+        depthEstimator.unloadModel()
     }
 
     func loadAndEstimateDepth(
@@ -71,6 +85,7 @@ actor GlassworkEngine {
         self.activePhoto = photo
         self.activeDepth = guided
         self.lastPreviewRendered = photo.previewTexture
+        self.lastPreviewIsDisplayLinear = false
 
         let initialFocusM = GuidedFilterUpsampler.sampleMedianDepthMeters(
             from: guided.previewDepthTexture,
@@ -106,7 +121,7 @@ actor GlassworkEngine {
             ? nil
             : psfBank.lens(id: settings.lensID)
 
-        let (tex, ms) = try renderer.render(
+        let (bokehTex, bokehMS) = try renderer.render(
             sourceTexture: photo.previewTexture,
             depthTexture: depth.previewDepthTexture,
             fPx: photo.fPxPreview,
@@ -117,10 +132,20 @@ actor GlassworkEngine {
             isExport: false
         )
 
-        self.lastPreviewRendered = tex
+        let colorStart = CFAbsoluteTimeGetCurrent()
+        let (finalTex, isDisplayLinear) = try colorBank.apply(
+            profileID: settings.colorProfileID,
+            sourceTexture: bokehTex,
+            renderedInput: photo.metadata.sourceKind.isRenderedInput
+        )
+        let totalMS = bokehMS + (CFAbsoluteTimeGetCurrent() - colorStart) * 1000.0
+
+        self.lastPreviewRendered = finalTex
+        self.lastPreviewIsDisplayLinear = isDisplayLinear
         return PreviewRenderOutput(
-            renderedTexture: TextureBox(texture: tex),
-            renderMilliseconds: ms
+            renderedTexture: TextureBox(texture: finalTex),
+            renderMilliseconds: totalMS,
+            isDisplayLinear: isDisplayLinear
         )
     }
 
@@ -137,6 +162,8 @@ actor GlassworkEngine {
         }
 
         let startTime = CFAbsoluteTimeGetCurrent()
+        // Release Depth Pro 2 before 12 MP export; full-res depth reuses guided filter coefficients.
+        depthEstimator.unloadModel()
         progress(0.05)
 
         let fullDepthTex = try upsampler.evaluateFullResDepth(
@@ -149,7 +176,7 @@ actor GlassworkEngine {
             ? nil
             : psfBank.lens(id: settings.lensID)
 
-        let (renderedTex, _) = try renderer.render(
+        let (bokehTex, _) = try renderer.render(
             sourceTexture: photo.exportTexture,
             depthTexture: fullDepthTex,
             fPx: photo.fPxExport,
@@ -159,15 +186,24 @@ actor GlassworkEngine {
             mapping: settings.mapping,
             isExport: true,
             progress: { layerProgress in
-                progress(0.12 + layerProgress * 0.78)
+                progress(0.12 + layerProgress * 0.76)
             }
         )
+        renderer.releaseScratchResources()
 
-        progress(0.92)
+        progress(0.90)
+        let (finalTex, isDisplayLinear) = try colorBank.apply(
+            profileID: settings.colorProfileID,
+            sourceTexture: bokehTex,
+            renderedInput: photo.metadata.sourceKind.isRenderedInput
+        )
+
+        progress(0.93)
         let (saved, fileURL) = try await PhotoExporter.exportHEIC10(
-            renderedTexture: renderedTex,
+            renderedTexture: finalTex,
             sourceProperties: photo.sourceProperties,
             metal: metal,
+            skipToneMap: isDisplayLinear,
             skipPhotosSave: skipPhotosSave
         )
         progress(1.0)
@@ -192,8 +228,13 @@ actor GlassworkEngine {
             renderedTexture: rendered,
             depthTexture: depth.previewDepthTexture,
             focusDistanceMeters: focusDistanceMeters,
-            metal: metal
+            metal: metal,
+            skipToneMap: lastPreviewIsDisplayLinear
         )
+    }
+
+    func runColorSelfTest() throws -> [ColorSelfTestResult] {
+        try colorBank.runSelfTest()
     }
     #endif
 }

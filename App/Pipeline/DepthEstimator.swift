@@ -56,6 +56,15 @@ final class DepthEstimator {
         self.textureCache = created
     }
 
+    /// Unloads the cached Depth Pro 2 Core ML model and flushes the Metal texture cache to reclaim memory.
+    func unloadModel() {
+        cachedModel = nil
+        cachedFunctionName = nil
+        if let cache = textureCache {
+            CVMetalTextureCacheFlush(cache, 0)
+        }
+    }
+
     func estimate(
         sourceTexture: any MTLTexture,
         fPxSource: Float

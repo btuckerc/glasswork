@@ -34,6 +34,9 @@ struct MetalImageView: UIViewRepresentable {
     let depthTexture: TextureBox?
     let showDepthView: Bool
     let focusDistanceMeters: Float
+    /// True only when a non-native colour profile's tone curve already produced SDR display-linear
+    /// Display P3 `[0, 1]` (`renderedInput == false`); false for native, original, and rendered inputs.
+    var isDisplayLinear: Bool = false
     /// Called if the view's display pipeline can't be built, so the editor shows an error instead of a blank preview.
     var onDisplayError: @MainActor (String) -> Void = { _ in }
     /// True when the frame shows the lens render (not the original or the depth overlay); only
@@ -82,6 +85,7 @@ struct MetalImageView: UIViewRepresentable {
         context.coordinator.depthTexture = depthTexture
         context.coordinator.showDepthView = showDepthView
         context.coordinator.focusDistanceMeters = focusDistanceMeters
+        context.coordinator.isDisplayLinear = isDisplayLinear
         context.coordinator.onDisplayError = onDisplayError
         context.coordinator.onDisplayRecovered = onDisplayRecovered
         context.coordinator.showsRenderedResult = showsRenderedResult
@@ -97,6 +101,7 @@ struct MetalImageView: UIViewRepresentable {
         var depthTexture: TextureBox?
         var showDepthView: Bool = false
         var focusDistanceMeters: Float = 2.0
+        var isDisplayLinear: Bool = false
         var onDisplayError: @MainActor (String) -> Void = { _ in }
         var onDisplayRecovered: @MainActor () -> Void = {}
         /// Frames are numbered so only a frame newer than the last failure can clear it.
@@ -177,7 +182,8 @@ struct MetalImageView: UIViewRepresentable {
                 imageOffset: SIMD2<Float>(offX, offY),
                 mode: (showDepthView && depthTexture != nil) ? 1 : 0,
                 edrHeadroom: max(screenHeadroom, 1.0),
-                focusDistanceMeters: focusDistanceMeters
+                focusDistanceMeters: focusDistanceMeters,
+                skipToneMap: isDisplayLinear ? 1 : 0
             )
 
             frameSerial += 1

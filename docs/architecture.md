@@ -12,7 +12,7 @@ photo in scene-linear light along that depth.
 | `Tools/optics/` | Python sequential ray tracer → PSF bank in `Resources/PSF/` | Linux / macOS (numpy, scipy) |
 | `Packages/GlassworkKit` | `GlassworkCore`: lens math, focal length, PSF bank reader, CPU reference renderer | Linux + macOS + iOS |
 | `Tools/oracle/` | macOS Core ML depth runner + CPU reference renderer + image diff oracle | macOS |
-| `App/` | SwiftUI app, Core ML depth, guided upsampler, Metal renderer, import/export | iOS 26 |
+| `App/` | SwiftUI app, in-app ProRAW capture (`App/Capture/`), Core ML depth, guided upsampler, Metal renderer, import/export | iOS 26 |
 | `Resources/Models/` | `depthpro2-b_{768x1024,1024x768}_w1.mlpackage` (gitignored; exported separately) | data |
 
 ## Conventions (shared by every piece)
@@ -130,3 +130,59 @@ background spills translucently over the sharp background.
 - Preview resolution is capped at 2048 px on the long edge. Export resolution is capped at 12 MP
   (floored so `w·h ≤ 12_000_000`) and ≤ 16,384 px per axis, written as 10-bit Display P3 HEIC with
   soft filmic highlight rolloff above 0.85 luma and preserved EXIF/GPS (orientation normalized to 1).
+
+## Colour profiles (camera rendering)
+
+A colour profile is the camera maker's **rendering** (tone curve + hue/chroma shaping), not a sensor
+emulation: an iPhone image reduced to three channels cannot recover another sensor's spectral
+response (research: Leica-style rendering fitted from Leica's own raw→JPEG pairs; expected ~2–4 ΔE2000
+on broadband daylight scenes, worse under narrow-band light). Never call it an official Leica look.
+
+Profiles (ids): `leica-standard` (**default**, "Leica-style Standard", fitted), `leica-mono`
+("Leica-style Mono", parametric, not fitted), `native` (today's iPhone rendering, identity + the app's
+existing display/export transform). Default lens is `summilux-35`.
+
+Placement: after the bokeh composite, in scene-linear extended Display P3, before display and export.
+For ProRAW DNG (`renderedInput = false`), non-native profiles run their tone curve and produce
+**display-linear** Display P3 in `[0, 1]` (SDR; highlights roll off inside the tone curve), so display
+and export skip their own highlight roll-off and only encode. Inputs already rendered by Apple
+(HEIC/JPEG/PNG decoded with `expandToHDR`, `renderedInput = true`) may carry expanded HDR values `> 1`:
+they skip the tone curve, get only the chroma map (strength 0.6; mono profiles still apply their grey
+mix), and are clamped below at `0` only (no upper clamp), so display and export keep their existing
+highlight roll-off (`softRollOffEDR` / `export_tonemap_p3`) whatever the profile.
+
+File `Resources/Color/<id>.json` (version 1):
+```json
+{ "version": 1, "id": "leica-standard", "name": "Leica-style Standard", "kind": "fitted",
+  "exposure": 1.0,
+  "tone": { "mode": "perChannel" | "luminance", "log2X": [...], "y": [...] },
+  "chroma": { "hueNodes": 12, "lightnessBands": [0.33, 0.66], "gain": [[...12]...3], "hueShiftDeg": [[...12]...3] },
+  "mono": null | { "weights": [r, g, b] },
+  "fit": { "scenes": [...], "looDeltaE2000": { "median": .., "p95": .. }, "nativeBaselineDeltaE2000": {...} },
+  "source": "..." }
+```
+- Tone: input `x = exposure · c` (scene-linear, as CIRAWFilter decodes with boost 0), evaluated by
+  monotone cubic (Fritsch–Carlson) interpolation of `y` over `log2X` (clamped at both ends; `x ≤ 0 → 0`).
+  `perChannel` applies it to R, G, B separately; `luminance` scales RGB by `T(Y)/Y` (Y = Display P3 luminance).
+- Chroma (after tone, on display-linear RGB): convert to Oklab using Björn Ottosson's published sRGB→LMS
+  matrix composed with Display P3→sRGB (`P3_TO_LMS = SRGB_TO_LMS · P3_TO_SRGB`, rows sum to 1 so D65
+  neutrals map to `a = b = 0`), hue `h`, chroma `C`, lightness `L`; `C' = C · g(h, L)`, `h' = h + s(h, L)`
+  with periodic linear interpolation over `hueNodes` equally spaced hues (`0°, 30°, …`) and linear
+  interpolation across lightness band centres (`lightnessBands: [0.33, 0.66]` partitions `[0, 1]` into
+  centres `[0.165, 0.495, 0.83]`, clamped at ends), then back to linear P3. For `renderedInput = false`,
+  the output is clamped to `[0, 1]`. For `renderedInput = true`, `g_eff = 1 + 0.6·(g − 1)` and
+  `s_eff = 0.6·s` are applied to the colour normalised by `scale = max(1, max(r, g, b))`, clamped below
+  at `0` only, and rescaled by `scale` so HDR highlight ratios above `1` are preserved. Neutral colours
+  (`C ≤ 1e-6`) are unchanged.
+- Mono: `Y = max(0, dot(weights, rgb))` replaces RGB before the tone curve (and still runs for
+  `renderedInput = true`, clamping below at `0` only without clamping above `1`).
+- Native: `native.json` has `kind: "native"` (no tone/chroma/mono/fit fields) and returns `rgb` unchanged.
+- `GlassworkCore.ColorProfile` is the reference implementation; the Metal pass must match it.
+
+## In-app capture (`App/Capture/`)
+
+- `CaptureService` is a Swift 6 `actor` backed by a `DispatchSerialQueue` (`unownedExecutor`), bridged to `@MainActor` `CameraPreviewView` (`AVCaptureVideoPreviewLayer`) via `PreviewSource`/`PreviewTarget`.
+- Camera selection prefers `.builtInTripleCamera` (fallbacks: `.builtInDualWideCamera`, `.builtInWideAngleCamera`); exposes **1× / 2× / 4× / 8×** (no 0.5×) mapped through `displayVideoZoomFactorMultiplier` and `virtualDeviceSwitchOverVideoZoomFactors`.
+- `AVCapturePhotoOutput` targets 12 MP from `activeFormat.supportedMaxPhotoDimensions` with `isAppleProRAWEnabled = true` set before `startRunning()` (HEIC fallback), `isAutoDeferredPhotoDeliveryEnabled = false`, responsive capture + zero shutter lag when supported, `.balanced` prioritization, and iOS 26 deferred start when supported.
+- Captures deliver in-memory `Data` + `UTType.dng` (or `.heic`) into `EditorViewModel.loadCapturedPhoto(data:type:)` after `stopRunning()` reclaims camera buffers; nothing is saved to Photos at capture time.
+- Viewfinder draws an Equiv. Mag framing guide scaled by `f_native / f_virtual` for `EditorViewModel.selectedLens` (default `summilux-35` pre-bootstrap), accepts hardware shutters via `.onCameraCaptureEvent` (on `.ended`) plus `AVCaptureSystemZoomSlider` when `session.supportsControls`, handles interruptions and `systemPressureState`, and shows `"Camera unavailable on this device"` on Simulator.

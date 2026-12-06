@@ -5,7 +5,7 @@
 #   scripts/publish-github.sh [remote-url] "message"
 set -euo pipefail
 
-DEFAULT_REMOTE="git@github.com:btuckerc/glasswork.git"
+DEFAULT_REMOTE="https://github.com/btuckerc/glasswork.git"
 case $# in
   1) REMOTE="$DEFAULT_REMOTE"; MESSAGE="$1" ;;
   2) REMOTE="$1"; MESSAGE="$2" ;;

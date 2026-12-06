@@ -175,6 +175,14 @@ final class BokehRenderer {
         self.metal = metal
     }
 
+    /// Releases cached preview scratch textures and intermediate layer PSF cache to reclaim GPU memory.
+    func releaseScratchResources() {
+        previewScratch = nil
+        cachedLayerPSF = nil
+        cachedLayerPSFSize = 0
+        cachedLayerPSFFields = 0
+    }
+
     /// Renders `sourceTexture` with the requested lens/stop/focus/mapping into a newly-owned
     /// `rgba16Float` Metal texture (safe to hand across actor boundaries once returned).
     func render(

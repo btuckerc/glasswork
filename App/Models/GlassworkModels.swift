@@ -18,10 +18,17 @@ enum PhotoSourceKind: String, Sendable, Equatable {
             return "LENS EMULATION"
         }
     }
+
+    /// True for already-rendered inputs (HEIC/JPEG/PNG decoded via `expandToHDR`);
+    /// false for scene-linear ProRAW DNG decoded via `CIRAWFilter`.
+    var isRenderedInput: Bool {
+        self != .raw
+    }
 }
 
 struct LensOption: Identifiable, Sendable, Equatable, Hashable {
     static let bypassID = "bypass"
+    static let defaultID = "summilux-35"
 
     let id: String
     let isBypass: Bool
@@ -50,6 +57,12 @@ struct LensOption: Identifiable, Sendable, Equatable, Hashable {
             return "BYPASS · NATIVE"
         }
         return "\(headerShortName) · \(Self.formatStop(stop))"
+    }
+
+    static func defaultOption(in options: [LensOption]) -> LensOption {
+        options.first(where: { $0.id == defaultID })
+            ?? options.first(where: { !$0.isBypass })
+            ?? .bypass
     }
 
     static func formatStop(_ stop: Float) -> String {
@@ -156,6 +169,48 @@ struct LensOption: Identifiable, Sendable, Equatable, Hashable {
     }
 }
 
+struct ColorProfileOption: Identifiable, Sendable, Equatable, Hashable {
+    static let leicaStandardID = "leica-standard"
+    static let leicaMonoID = "leica-mono"
+    static let nativeID = "native"
+    static let defaultID = leicaStandardID
+
+    let id: String
+    let chipLabel: String
+    let isNative: Bool
+
+    static let native = ColorProfileOption(
+        id: nativeID,
+        chipLabel: "NATIVE",
+        isNative: true
+    )
+
+    static func from(profile: ColorProfile) -> ColorProfileOption {
+        let chip: String
+        switch profile.id {
+        case leicaStandardID:
+            chip = "LEICA-STYLE"
+        case leicaMonoID:
+            chip = "MONO"
+        case nativeID:
+            chip = "NATIVE"
+        default:
+            chip = profile.name.uppercased()
+        }
+        return ColorProfileOption(
+            id: profile.id,
+            chipLabel: chip,
+            isNative: profile.kind == .native
+        )
+    }
+
+    static func defaultOption(in options: [ColorProfileOption]) -> ColorProfileOption {
+        options.first(where: { $0.id == defaultID })
+            ?? options.first(where: { $0.id == nativeID })
+            ?? .native
+    }
+}
+
 struct PhotoMetadata: Sendable, Equatable {
     let focalLength35mm: Float
     let focalLengthExifPresent: Bool
@@ -185,6 +240,7 @@ struct RenderSettings: Sendable, Equatable {
     var stop: Float
     var focusDistanceMeters: Float
     var mapping: DistanceMapping
+    var colorProfileID: String
 }
 
 /// Thread-safe read-only wrapper for handing completed Metal textures across actor boundaries.
@@ -212,6 +268,9 @@ struct SessionLoadOutput: Sendable {
 struct PreviewRenderOutput: Sendable {
     let renderedTexture: TextureBox
     let renderMilliseconds: Double
+    /// True only when a non-native colour profile's tone curve ran (`renderedInput == false`),
+    /// producing SDR display-linear `[0, 1]` Display P3 output so display skips its highlight roll-off.
+    let isDisplayLinear: Bool
 }
 
 struct ExportRenderOutput: Sendable {
@@ -221,14 +280,26 @@ struct ExportRenderOutput: Sendable {
 }
 
 #if DEBUG
+struct ColorSelfTestResult: Sendable, Equatable {
+    let profileID: String
+    let renderedInput: Bool
+    let maxAbs: Float
+    /// Absolute error for `[0, 1]` values and relative error (`abs / max(1, |expected|)`) for HDR `> 1`.
+    let maxNormalizedError: Float
+}
+
 struct SmokeHookConfig: Sendable, Equatable {
-    let fixturePath: String
+    let fixturePath: String?
     let lensID: String?
     let stop: Float?
     let focusPoint: CGPoint?
     /// Exact focus distance (overrides the depth sampled at focusPoint), for oracle comparisons.
     let focusMeters: Float?
     let mapping: DistanceMapping?
+    /// -GWColor <id>: colour profile for smoke runs (nil defaults to `native` in smoke runs).
+    let colorProfileID: String?
+    /// -GWColorSelfTest 1: verify Metal colour pass against CPU `ColorProfile.apply` and exit.
+    let runColorSelfTest: Bool
     let runExport: Bool
     /// -GWSaveToPhotos 1: also save the export to Photos in the simulator (evidence runs).
     let saveToPhotos: Bool
@@ -242,7 +313,11 @@ struct SmokeHookConfig: Sendable, Equatable {
             return args[idx + 1]
         }
 
-        guard let fixturePath = value(after: "-GWFixture"), !fixturePath.isEmpty else {
+        let rawFixture = value(after: "-GWFixture")
+        let fixturePath = (rawFixture?.isEmpty == false) ? rawFixture : nil
+        let runColorSelfTest = value(after: "-GWColorSelfTest") == "1"
+
+        guard fixturePath != nil || runColorSelfTest else {
             return nil
         }
 
@@ -273,6 +348,7 @@ struct SmokeHookConfig: Sendable, Equatable {
             mapping = nil
         }
 
+        let colorProfileID = value(after: "-GWColor").flatMap { $0.isEmpty ? nil : $0 }
         let runExport = value(after: "-GWExport") == "1"
         let saveToPhotos = value(after: "-GWSaveToPhotos") == "1"
         let focusMeters = value(after: "-GWFocusMeters").flatMap(Float.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
@@ -284,6 +360,8 @@ struct SmokeHookConfig: Sendable, Equatable {
             focusPoint: focusPoint,
             focusMeters: focusMeters,
             mapping: mapping,
+            colorProfileID: colorProfileID,
+            runColorSelfTest: runColorSelfTest,
             runExport: runExport,
             saveToPhotos: saveToPhotos
         )

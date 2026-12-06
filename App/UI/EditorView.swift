@@ -54,11 +54,12 @@ struct EditorView: View {
                     .foregroundStyle(GlassworkTheme.textPrimary)
                     .lineLimit(1)
 
-                Text(viewModel.metadata?.sourceKind.editorSubtitle ?? "LENS EMULATION")
+                Text(viewModel.editorSubtitle)
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
                     .tracking(1.5)
                     .foregroundStyle(GlassworkTheme.textTertiary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             Spacer()
@@ -96,6 +97,7 @@ struct EditorView: View {
                     depthTexture: viewModel.depthTexture,
                     showDepthView: viewModel.showDepthView,
                     focusDistanceMeters: viewModel.focusDistanceMeters,
+                    isDisplayLinear: viewModel.displayedTextureIsDisplayLinear,
                     onDisplayError: { viewModel.errorMessage = $0; viewModel.displayFailed = true },
                     showsRenderedResult: !viewModel.isComparingOriginal && viewModel.renderedTexture != nil,
                     onDisplayRecovered: {
@@ -243,8 +245,9 @@ struct EditorView: View {
     // MARK: - Camera-Tool Controls Drawer
 
     private var controlsPanel: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             lensSection
+            colorSection
             apertureSection
             distanceMappingSection
             footerBar
@@ -327,6 +330,56 @@ struct EditorView: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: COLOR Section
+
+    private var colorSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("COLOR")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .tracking(1.4)
+                .foregroundStyle(GlassworkTheme.textSecondary)
+                .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(viewModel.availableColorProfiles) { profile in
+                        let selected = (profile.id == viewModel.selectedColorProfileID)
+                        Button {
+                            viewModel.selectColorProfile(profile)
+                        } label: {
+                            Text(profile.chipLabel)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .tracking(0.6)
+                                .foregroundStyle(selected ? Color.black : GlassworkTheme.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(
+                                    selected ? GlassworkTheme.accent : GlassworkTheme.surfaceElevated,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(
+                                            selected ? GlassworkTheme.accent : GlassworkTheme.border,
+                                            lineWidth: 1
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            Text("Leica-style colour fitted from Leica raw/JPEG pairs. Not affiliated with Leica.")
+                .font(.system(size: 9, weight: .regular))
+                .foregroundStyle(GlassworkTheme.textTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 16)
+        }
     }
 
     // MARK: APERTURE · FOCUS Section
