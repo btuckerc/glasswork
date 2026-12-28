@@ -3,6 +3,19 @@
 Glasswork is an iPhone app that re-renders photos as if shot on real full-frame lenses, combining
 Apple's Depth Pro 2 metric depth estimation with ray-traced lens point spread functions (PSFs).
 
+## Can I try Glasswork on my own photos?
+
+You can [compare the simulated lenses in a browser](https://btuckerc.dev/projects/glasswork).
+The iPhone build is in private TestFlight. Building it yourself requires
+the [optics bank and two Core ML packages](#ios-app). The repository
+includes the lens prescriptions and tools, while Apple distributes the
+[depth model](#credits-and-license) separately.
+
+Glasswork estimates depth from a single photo. Changing the virtual lens
+changes the simulated blur. It cannot recover detail hidden behind the
+subject. Export writes a HEIC up to 12 MP and retains location metadata
+when present.
+
 ## How it works
 
 - Decodes ProRAW DNG, HDR HEIC, JPEG, or PNG photos into scene-linear extended Display P3 (`rgba16Float`) so specular highlights retain HDR energy through blur.
